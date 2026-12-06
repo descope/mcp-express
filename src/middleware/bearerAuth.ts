@@ -1,11 +1,10 @@
-import { RequestHandler, Response } from "express";
+import { RequestHandler } from "express";
 import {
   InsufficientScopeError,
   InvalidRequestError,
   InvalidTokenError,
-  OAuthError,
-  ServerError,
 } from "../errors.js";
+import { handleAuthError, sendMissingTokenChallenge } from "./authChallenge.js";
 import { AuthInfo, AuthInfoSchema } from "../schemas/auth.js";
 import { DescopeMcpProvider } from "../provider.js";
 
@@ -36,7 +35,11 @@ export function descopeMcpBearerAuth(
     try {
       const authHeader = req.headers.authorization;
       if (!authHeader) {
-        sendMissingTokenChallenge(res, authProvider);
+        sendMissingTokenChallenge(
+          res,
+          authProvider.serverUrl,
+          authProvider.options.verifyTokenOptions?.requiredScopes,
+        );
         return;
       }
 
@@ -52,7 +55,7 @@ export function descopeMcpBearerAuth(
       req.auth = authInfo;
       next();
     } catch (error) {
-      handleAuthError(error, res, authProvider);
+      handleAuthError(error, res, authProvider.serverUrl);
     }
   };
 }
@@ -148,76 +151,4 @@ function hasExpectedAudience(
 ): boolean {
   const tokenAudiences = [tokenAudience].flat();
   return [expected].flat().some((aud) => tokenAudiences.includes(aud));
-}
-
-function protectedResourceMetadataUrl(provider: DescopeMcpProvider): string {
-  return new URL("/.well-known/oauth-protected-resource", provider.serverUrl)
-    .href;
-}
-
-function bearerChallenge(params: Record<string, string | undefined>): string {
-  const fields = Object.entries(params)
-    .filter(([, value]) => value)
-    .map(([key, value]) => `${key}="${value}"`);
-  return `Bearer ${fields.join(", ")}`;
-}
-
-// RFC 6750 section 3.1: a request without credentials gets a challenge with no error code.
-function sendMissingTokenChallenge(
-  res: Response,
-  provider: DescopeMcpProvider,
-): void {
-  const requiredScopes = provider.options.verifyTokenOptions?.requiredScopes;
-  res.setHeader(
-    "WWW-Authenticate",
-    bearerChallenge({
-      scope: requiredScopes?.join(" "),
-      resource_metadata: protectedResourceMetadataUrl(provider),
-    }),
-  );
-  res
-    .status(401)
-    .json(
-      new InvalidTokenError("Missing Authorization header").toResponseObject(),
-    );
-}
-
-function handleAuthError(
-  error: unknown,
-  res: Response,
-  provider: DescopeMcpProvider,
-): void {
-  const resourceMetadataUrl = new URL(
-    "/.well-known/oauth-protected-resource",
-    provider.serverUrl,
-  ).href;
-
-  // Stays a 401, not RFC 6750's 400: MCP clients start authorization on a 401.
-  if (error instanceof InvalidRequestError) {
-    res.setHeader(
-      "WWW-Authenticate",
-      `Bearer error="${error.errorCode}", error_description="${error.message}", resource_metadata="${resourceMetadataUrl}"`,
-    );
-    res.status(401).json(error.toResponseObject());
-  } else if (error instanceof InvalidTokenError) {
-    res.setHeader(
-      "WWW-Authenticate",
-      `Bearer error="${error.errorCode}", error_description="${error.message}", resource_metadata="${resourceMetadataUrl}"`,
-    );
-    res.status(401).json(error.toResponseObject());
-  } else if (error instanceof InsufficientScopeError) {
-    res.setHeader(
-      "WWW-Authenticate",
-      `Bearer error="${error.errorCode}", error_description="${error.message}", resource_metadata="${resourceMetadataUrl}"`,
-    );
-    res.status(403).json(error.toResponseObject());
-  } else if (error instanceof ServerError) {
-    res.status(500).json(error.toResponseObject());
-  } else if (error instanceof OAuthError) {
-    res.status(400).json(error.toResponseObject());
-  } else {
-    console.error("Unexpected error authenticating bearer token:", error);
-    const serverError = new ServerError("Internal Server Error");
-    res.status(500).json(serverError.toResponseObject());
-  }
 }
