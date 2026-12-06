@@ -87,6 +87,7 @@ describe("descopeMcpBearerAuth", () => {
 
     const wwwAuth = response.headers["www-authenticate"];
     expect(wwwAuth).toContain('error="insufficient_scope"');
+    expect(wwwAuth).toContain('scope="openid admin"');
     expect(wwwAuth).toContain(
       'resource_metadata="https://mcp-server.example.com/.well-known/oauth-protected-resource"',
     );
@@ -186,7 +187,9 @@ describe("descopeMcpBearerAuth", () => {
       .set("Authorization", "Bearer valid-token")
       .expect(403);
 
-    expect(response.headers["www-authenticate"]).not.toContain("profile");
+    expect(response.headers["www-authenticate"]).toContain(
+      'error_description="Missing required scopes: openid"',
+    );
     expect(JSON.stringify(response.body)).not.toContain("profile");
   });
 

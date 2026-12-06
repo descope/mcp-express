@@ -2,6 +2,8 @@ import express from "express";
 import request from "supertest";
 import { descopeMcpAuthRouter } from "./router.js";
 import { DescopeMcpProvider } from "./provider.js";
+import { defineTool } from "./utils.js";
+import { jest } from "@jest/globals";
 
 describe("descopeMcpAuthRouter", () => {
   let app: express.Application;
@@ -141,6 +143,137 @@ describe("descopeMcpAuthRouter", () => {
         "https://api.descope.com/test-project",
         "https://api.descope.com/v1/apps/test-project",
       ]);
+    });
+  });
+
+  describe("tool scopes", () => {
+    const scopedTool = defineTool({
+      name: "scoped_x",
+      scopes: ["x"],
+      handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
+    });
+    const otherScopedTool = defineTool({
+      name: "scoped_z",
+      scopes: ["z"],
+      handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
+    });
+    const openidTool = defineTool({
+      name: "openid_only",
+      scopes: ["openid"],
+      handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
+    });
+    const openidAndXTool = defineTool({
+      name: "openid_and_x",
+      scopes: ["openid", "x"],
+      handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
+    });
+
+    function appWithToken(scope: string) {
+      const toolProvider = new DescopeMcpProvider({
+        projectId: "test-project",
+        serverUrl: "https://test.example.com/mcp",
+      });
+      Object.assign(toolProvider.descope, {
+        validateSession: jest.fn(async () => ({
+          jwt: "valid-token",
+          token: { azp: "client-id", token_type: "access_token", scope },
+        })),
+      });
+      const toolApp = express();
+      toolApp.use(express.json());
+      toolApp.use(
+        descopeMcpAuthRouter((server) => {
+          scopedTool(server);
+          otherScopedTool(server);
+          openidTool(server);
+          openidAndXTool(server);
+        }, toolProvider),
+      );
+      return toolApp;
+    }
+
+    function mcp(app: express.Application, body: unknown) {
+      return request(app)
+        .post("/mcp")
+        .set("Authorization", "Bearer valid-token")
+        .set("Accept", "application/json, text/event-stream")
+        .send(body as object);
+    }
+
+    const callScopedTool = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "scoped_x", arguments: {} },
+    };
+
+    it("answers 403 with a scope challenge when the token lacks the tool's scope", async () => {
+      const response = await mcp(appWithToken("y"), callScopedTool).expect(403);
+
+      const wwwAuth = response.headers["www-authenticate"];
+      expect(wwwAuth).toContain('error="insufficient_scope"');
+      expect(wwwAuth).toContain('scope="y x"');
+      expect(wwwAuth).toContain(
+        'resource_metadata="https://test.example.com/.well-known/oauth-protected-resource"',
+      );
+    });
+
+    it("answers one 403 with every scope a batch is missing", async () => {
+      const response = await mcp(appWithToken("y"), [
+        { jsonrpc: "2.0", id: 2, method: "tools/list" },
+        callScopedTool,
+        {
+          ...callScopedTool,
+          id: 4,
+          params: { name: "scoped_z", arguments: {} },
+        },
+      ]).expect(403);
+      expect(response.headers["www-authenticate"]).toContain('scope="y x z"');
+    });
+
+    it("leaves an openid-only tool to its own check, as before", async () => {
+      const response = await mcp(appWithToken("y"), {
+        ...callScopedTool,
+        params: { name: "openid_only", arguments: {} },
+      }).expect(200);
+      expect(response.text).toContain('"isError":true');
+    });
+
+    it("challenges the other scopes of a tool that also needs openid", async () => {
+      const response = await mcp(appWithToken("y"), {
+        ...callScopedTool,
+        params: { name: "openid_and_x", arguments: {} },
+      }).expect(403);
+      expect(response.headers["www-authenticate"]).toContain('scope="y x"');
+    });
+
+    it("does not challenge a notification-shaped tools/call", async () => {
+      const response = await mcp(appWithToken("y"), {
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { name: "scoped_x", arguments: {} },
+      });
+      expect(response.status).not.toBe(403);
+    });
+
+    it("keeps the tool scope helpers out of the package exports", async () => {
+      const pkg = await import("./index.js");
+      expect(pkg).not.toHaveProperty("recordToolScopes");
+      expect(pkg).not.toHaveProperty("getToolScopes");
+    });
+
+    it("runs the tool when the token has its scope", async () => {
+      const response = await mcp(appWithToken("x"), callScopedTool).expect(200);
+      expect(response.text).not.toContain('"isError":true');
+    });
+
+    it("still lists the tool so clients can step up", async () => {
+      const response = await mcp(appWithToken("y"), {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/list",
+      }).expect(200);
+      expect(response.text).toContain("scoped_x");
     });
   });
 

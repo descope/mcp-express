@@ -176,6 +176,7 @@ Short answer: choose `defineTool` for brevity and great type inference; choose `
 - Same capabilities
   - `defineTool` is a thin wrapper over `registerAuthenticatedTool`.
   - Both support input (Zod shape), optional output schema, annotations, and scopes.
+  - A call to a tool whose scopes the token lacks gets HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."`, so clients can step up. This needs the request body parsed (`app.use(express.json())`); without it the tool still refuses the call, as a tool error. In a batch, one under-scoped call fails the whole request.
 - Why `defineTool`
   - Concise, single-object config.
   - Cleaner TypeScript inference for `(args, extra)` when you provide `input`.

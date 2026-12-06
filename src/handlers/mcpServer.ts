@@ -7,6 +7,9 @@ import {
   attachRequestContext,
   ServerWithContext,
 } from "../utils/requestContext.js";
+import { getToolScopes } from "../utils/toolScopes.js";
+import { InsufficientScopeError } from "../errors.js";
+import { handleAuthError, stepUpScopes } from "../middleware/authChallenge.js";
 
 /**
  * MCP server configuration options
@@ -69,6 +72,22 @@ export function createMcpServerHandler(
       toolRegistration(server);
     }
 
+    const missingToolScopes =
+      authInfo &&
+      findMissingToolScopes(req.body, getToolScopes(server), authInfo.scopes);
+    if (missingToolScopes) {
+      handleAuthError(
+        new InsufficientScopeError(
+          `Missing required scopes: ${missingToolScopes.join(", ")}`,
+          undefined,
+          stepUpScopes(authInfo.scopes, missingToolScopes),
+        ),
+        res,
+        descopeConfig?.serverUrl,
+      );
+      return;
+    }
+
     try {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
@@ -93,4 +112,34 @@ export function createMcpServerHandler(
       });
     }
   };
+}
+
+/**
+ * The scopes a tools/call in the request (single or batch) is missing. Checked before the
+ * transport runs: once it starts the response it has committed to HTTP 200, so a tool can no
+ * longer answer with the 403 that lets clients step up (MCP authorization, insufficient scope).
+ */
+function findMissingToolScopes(
+  body: unknown,
+  toolScopes: Map<string, string[]> | undefined,
+  grantedScopes: string[],
+): string[] | undefined {
+  if (!toolScopes) return undefined;
+  const missing = new Set<string>();
+  for (const message of [body].flat()) {
+    const { id, method, params } = (message ?? {}) as {
+      id?: unknown;
+      method?: unknown;
+      params?: { name?: unknown };
+    };
+    // A notification (no id) never runs a tool.
+    if (id === undefined || method !== "tools/call") continue;
+    if (typeof params?.name !== "string") continue;
+    for (const scope of toolScopes.get(params.name) ?? []) {
+      // openid is an OIDC protocol scope that access tokens never carry; the tool's own check still applies.
+      if (scope === "openid") continue;
+      if (!grantedScopes.includes(scope)) missing.add(scope);
+    }
+  }
+  return missing.size ? [...missing] : undefined;
 }

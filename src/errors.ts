@@ -101,7 +101,14 @@ export class InvalidClientMetadataError extends OAuthError {
  * - Privilege requirements
  */
 export class InsufficientScopeError extends OAuthError {
-  constructor(message: string, errorUri?: string) {
+  /**
+   * @param scopes the scopes the client should request, sent as the challenge's scope parameter.
+   */
+  constructor(
+    message: string,
+    errorUri?: string,
+    public readonly scopes?: string[],
+  ) {
     super("insufficient_scope", message, errorUri);
   }
 }

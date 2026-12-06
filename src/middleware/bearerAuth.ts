@@ -4,7 +4,11 @@ import {
   InvalidRequestError,
   InvalidTokenError,
 } from "../errors.js";
-import { handleAuthError, sendMissingTokenChallenge } from "./authChallenge.js";
+import {
+  handleAuthError,
+  sendMissingTokenChallenge,
+  stepUpScopes,
+} from "./authChallenge.js";
 import { AuthInfo, AuthInfoSchema } from "../schemas/auth.js";
 import { DescopeMcpProvider } from "../provider.js";
 
@@ -102,6 +106,8 @@ async function verifyAccessToken(
     if (missingScopes.length > 0) {
       throw new InsufficientScopeError(
         `Missing required scopes: ${missingScopes.join(", ")}`,
+        undefined,
+        stepUpScopes(scopes, requiredScopes),
       );
     }
   }

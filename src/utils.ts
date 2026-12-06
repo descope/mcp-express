@@ -17,6 +17,7 @@ import {
   getRequestContext,
   ServerWithContext,
 } from "./utils/requestContext.js";
+import { recordToolScopes } from "./utils/toolScopes.js";
 
 /* -----------------------------------------------------------------------
  * Public types
@@ -211,6 +212,7 @@ export function registerAuthenticatedTool(
           (cb as any)(authExtra);
     };
 
+    recordToolScopes(server, name, requiredScopes);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (server as any).registerTool(name, config as any, wrapped as any);
   };
