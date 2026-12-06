@@ -112,13 +112,15 @@ async function verifyAccessToken(
       | string
       | string[]
       | undefined;
-    if (!tokenResource) {
+    // Descope binds the RFC 8707 resource into aud, other issuers into a resource claim.
+    const tokenAudience = authInfo.token.aud as string | string[] | undefined;
+    if (!tokenResource && !tokenAudience) {
       throw new InvalidTokenError("Token missing resource claim");
     }
 
-    const hasValidResource = Array.isArray(tokenResource)
-      ? tokenResource.includes(resourceIndicator)
-      : tokenResource === resourceIndicator;
+    const hasValidResource = [tokenResource, tokenAudience].some(
+      (claim) => claim && hasExpectedAudience(claim, resourceIndicator),
+    );
 
     if (!hasValidResource) {
       throw new InvalidTokenError(

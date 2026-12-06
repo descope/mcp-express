@@ -159,6 +159,58 @@ describe("descopeMcpBearerAuth", () => {
     expect(wwwAuth).toContain("Invalid token resource");
   });
 
+  describe("resource indicator", () => {
+    function appWithResourceIndicator() {
+      const provider = {
+        ...mockProvider,
+        options: {
+          verifyTokenOptions: {
+            resourceIndicator: "https://mcp-server.example.com/mcp",
+          },
+        },
+      } as unknown as DescopeMcpProvider;
+      const testApp = express();
+      testApp.use(descopeMcpBearerAuth(provider));
+      testApp.get("/protected", (req, res) => {
+        res.json({ message: "success" });
+      });
+      return testApp;
+    }
+
+    function tokenWith(claims: Record<string, unknown>) {
+      (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+        jwt: "valid-token",
+        token: {
+          azp: "client-id",
+          token_type: "access_token",
+          exp: Date.now() + 3600000,
+          ...claims,
+        },
+      });
+    }
+
+    it("accepts a Descope token whose aud carries the resource", async () => {
+      tokenWith({
+        aud: ["client-id", "project-id", "https://mcp-server.example.com/mcp"],
+      });
+      await request(appWithResourceIndicator())
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(200);
+    });
+
+    it("rejects a token whose aud and resource lack the resource", async () => {
+      tokenWith({ aud: ["client-id", "project-id"] });
+      const response = await request(appWithResourceIndicator())
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(401);
+      expect(response.headers["www-authenticate"]).toContain(
+        "Invalid token resource",
+      );
+    });
+  });
+
   describe("token kind", () => {
     const tokenKinds: [string, Record<string, unknown>][] = [
       ["project session token", { aud: "test-audience", drn: "DS" }],
