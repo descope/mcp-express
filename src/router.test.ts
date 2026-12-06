@@ -144,6 +144,29 @@ describe("descopeMcpAuthRouter", () => {
     });
   });
 
+  describe("path-aware protected resource metadata", () => {
+    it.each(["https://test.example.com/mcp", "https://test.example.com/mcp/"])(
+      "serves the same document at both well-known URLs for %s",
+      async (serverUrl) => {
+        const mcpApp = express();
+        mcpApp.use(
+          descopeMcpAuthRouter(
+            undefined,
+            new DescopeMcpProvider({ projectId: "test-project", serverUrl }),
+          ),
+        );
+
+        const root = await request(mcpApp)
+          .get("/.well-known/oauth-protected-resource")
+          .expect(200);
+        const pathAware = await request(mcpApp)
+          .get("/.well-known/oauth-protected-resource/mcp")
+          .expect(200);
+        expect(pathAware.body).toEqual(root.body);
+      },
+    );
+  });
+
   describe("register endpoint", () => {
     it("should be disabled by default", async () => {
       const response = await request(app)
