@@ -267,6 +267,59 @@ describe("descopeMcpAuthRouter", () => {
       expect(response.text).not.toContain('"isError":true');
     });
 
+    it("advertises the tool scopes in scopes_supported", async () => {
+      const response = await request(appWithToken("y"))
+        .get("/.well-known/oauth-protected-resource")
+        .expect(200);
+      expect(response.body.scopes_supported).toContain("x");
+    });
+
+    it("still serves metadata when collecting tool scopes throws", async () => {
+      const throwingApp = express();
+      throwingApp.use(
+        descopeMcpAuthRouter(
+          () => {
+            throw new Error("needs a request");
+          },
+          new DescopeMcpProvider({
+            projectId: "test-project",
+            serverUrl: "https://test.example.com/mcp",
+          }),
+        ),
+      );
+      const response = await request(throwingApp)
+        .get("/.well-known/oauth-protected-resource")
+        .expect(200);
+      expect(response.body.scopes_supported).toContain("openid");
+    });
+
+    it("survives an async tool registration that rejects at startup", async () => {
+      const unhandled = jest.fn();
+      process.on("unhandledRejection", unhandled);
+      try {
+        const asyncApp = express();
+        asyncApp.use(
+          descopeMcpAuthRouter(
+            (async () => {
+              throw new Error("needs a request");
+            }) as unknown as () => void,
+            new DescopeMcpProvider({
+              projectId: "test-project",
+              serverUrl: "https://test.example.com/mcp",
+            }),
+          ),
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(unhandled).not.toHaveBeenCalled();
+        await request(asyncApp)
+          .get("/.well-known/oauth-protected-resource")
+          .expect(200);
+      } finally {
+        process.off("unhandledRejection", unhandled);
+      }
+    });
+
     it("still lists the tool so clients can step up", async () => {
       const response = await mcp(appWithToken("y"), {
         jsonrpc: "2.0",

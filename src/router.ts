@@ -10,6 +10,7 @@ import { createMcpServerHandler } from "./handlers/mcpServer.js";
 import { DescopeMcpProvider } from "./provider.js";
 import { descopeMcpBearerAuth } from "./middleware/bearerAuth.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { getToolScopes } from "./utils/toolScopes.js";
 
 /**
  * Creates an MCP-compliant router with OAuth 2.0 Resource Server capabilities.
@@ -37,16 +38,22 @@ export function descopeMcpAuthRouter(
   const router = express.Router();
 
   const localEndpoints = localAuthorizationServerEndpoints(authProvider);
+  const toolScopes = toolRegistration
+    ? collectToolScopes(toolRegistration)
+    : [];
   // Clients use the Descope issuer from the protected resource metadata, so this
   // document is only served when it advertises endpoints this router mounts.
   if (localEndpoints.authorize || localEndpoints.register) {
     router.use(
       "/.well-known/oauth-authorization-server",
-      metadataHandler(authProvider, localEndpoints),
+      metadataHandler(authProvider, localEndpoints, toolScopes),
     );
   }
 
-  const protectedResourceMetadata = protectedResourceHandler(authProvider);
+  const protectedResourceMetadata = protectedResourceHandler(
+    authProvider,
+    toolScopes,
+  );
   router.use(
     "/.well-known/oauth-protected-resource",
     protectedResourceMetadata,
@@ -108,4 +115,33 @@ function localAuthorizationServerEndpoints(
       authServerOptions?.enableDynamicClientRegistration !== false &&
       !provider.options.dynamicClientRegistrationOptions?.isDisabled,
   };
+}
+
+/**
+ * The scopes the registered tools require, for scopes_supported. Registers the tools once on a
+ * throwaway server with no request context.
+ */
+// Best effort: a toolRegistration that branches on the request context may under-report.
+// scopes_supported is advisory (RFC 9728), and per-request 403s still use what each request registered.
+function collectToolScopes(
+  toolRegistration: (server: McpServer) => void,
+): string[] {
+  try {
+    const server = new McpServer({ name: "scope-collector", version: "0" });
+    // An async registration typechecks as (server) => void; its rejection would otherwise crash the process.
+    const result: unknown = toolRegistration(server);
+    if (result instanceof Promise) {
+      result.catch((error) =>
+        console.warn(
+          "Could not collect tool scopes for scopes_supported:",
+          error,
+        ),
+      );
+    }
+    const toolScopes = getToolScopes(server);
+    return [...new Set([...(toolScopes?.values() ?? [])].flat())];
+  } catch (error) {
+    console.warn("Could not collect tool scopes for scopes_supported:", error);
+    return [];
+  }
 }

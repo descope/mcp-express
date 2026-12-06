@@ -17,6 +17,7 @@ export interface LocalAuthorizationServerEndpoints {
 export function metadataHandler(
   provider: DescopeMcpProvider,
   localEndpoints?: LocalAuthorizationServerEndpoints,
+  toolScopes: string[] = [],
 ): RequestHandler {
   const issuer = provider.oauthMetadataIssuer;
 
@@ -66,7 +67,9 @@ export function metadataHandler(
         ? undefined
         : registration_endpoint,
 
-    scopes_supported: ["openid", ...scopes_supported],
+    scopes_supported: [
+      ...new Set(["openid", ...scopes_supported, ...toolScopes]),
+    ],
   };
 
   // Nested router so we can configure middleware and restrict HTTP method
