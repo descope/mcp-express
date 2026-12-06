@@ -51,6 +51,14 @@ describe("authorizationHandler", () => {
     });
   });
 
+  it("should leave the provider's authorize URL untouched", async () => {
+    await request(app)
+      .get("/")
+      .query({ client_id: "test-client", state: "secret-state" });
+
+    expect(provider.descopeOAuthEndpoints.authorization.search).toBe("");
+  });
+
   describe("POST requests", () => {
     it("should handle POST requests with form data", async () => {
       const response = await request(app).post("/").type("form").send({

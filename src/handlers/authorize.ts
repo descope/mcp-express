@@ -20,7 +20,7 @@ export function authorizationHandler(
     }
 
     // Redirect to the Descope authorization URL with all parameters
-    const targetUrl = provider.descopeOAuthEndpoints.authorization;
+    const targetUrl = new URL(provider.descopeOAuthEndpoints.authorization);
     targetUrl.search = new URLSearchParams(params).toString();
     res.redirect(targetUrl.toString());
   });
