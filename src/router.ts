@@ -1,6 +1,9 @@
 import express, { RequestHandler } from "express";
 import { authorizationHandler } from "./handlers/authorize.js";
-import { metadataHandler } from "./handlers/metadata.js";
+import {
+  LocalAuthorizationServerEndpoints,
+  metadataHandler,
+} from "./handlers/metadata.js";
 import { registrationHandler } from "./handlers/register.js";
 import { protectedResourceHandler } from "./handlers/protectedResource.js";
 import { createMcpServerHandler } from "./handlers/mcpServer.js";
@@ -13,7 +16,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
  *
  * By default, this router provides:
  * - Protected Resource Metadata (RFC 8705) - ALWAYS enabled
- * - Authorization Server Metadata (RFC 8414) - ALWAYS enabled
+ * - Authorization Server Metadata (RFC 8414) - only when /authorize or /register is enabled
  * - MCP server endpoint (/mcp) - ALWAYS enabled with authentication
  * - Authorization Server endpoints (/authorize, /register) - DISABLED by default
  *
@@ -33,11 +36,15 @@ export function descopeMcpAuthRouter(
 
   const router = express.Router();
 
-  // Always provide metadata endpoints (required for MCP 2025-06-18 compliance)
-  router.use(
-    "/.well-known/oauth-authorization-server",
-    metadataHandler(authProvider),
-  );
+  const localEndpoints = localAuthorizationServerEndpoints(authProvider);
+  // Clients use the Descope issuer from the protected resource metadata, so this
+  // document is only served when it advertises endpoints this router mounts.
+  if (localEndpoints.authorize || localEndpoints.register) {
+    router.use(
+      "/.well-known/oauth-authorization-server",
+      metadataHandler(authProvider, localEndpoints),
+    );
+  }
 
   router.use(
     "/.well-known/oauth-protected-resource",
@@ -62,26 +69,31 @@ export function descopeMcpAuthRouter(
     router.use("/mcp", descopeMcpBearerAuth(authProvider));
   }
 
-  // Authorization Server endpoints are disabled by default
-  // Enable them only if explicitly configured
-  const authServerOptions = authProvider.options.authorizationServerOptions;
-  const isAuthServerDisabled = authServerOptions?.isDisabled ?? true;
+  if (localEndpoints.authorize) {
+    // OAuth 2.1 scope handling - see README for details
+    router.use("/authorize", authorizationHandler(authProvider));
+  }
 
-  if (!isAuthServerDisabled) {
-    // Enable /authorize endpoint if Authorization Server is enabled
-    if (authServerOptions?.enableAuthorizeEndpoint !== false) {
-      // OAuth 2.1 scope handling - see README for details
-      router.use("/authorize", authorizationHandler(authProvider));
-    }
-
-    // Enable dynamic client registration if configured
-    if (
-      authServerOptions?.enableDynamicClientRegistration !== false &&
-      !authProvider.options.dynamicClientRegistrationOptions?.isDisabled
-    ) {
-      router.use("/register", registrationHandler(authProvider));
-    }
+  if (localEndpoints.register) {
+    router.use("/register", registrationHandler(authProvider));
   }
 
   return router;
+}
+
+// Authorization Server endpoints are disabled by default; enable them only if explicitly configured.
+function localAuthorizationServerEndpoints(
+  provider: DescopeMcpProvider,
+): LocalAuthorizationServerEndpoints {
+  const authServerOptions = provider.options.authorizationServerOptions;
+  const isAuthServerEnabled = authServerOptions?.isDisabled === false;
+  return {
+    authorize:
+      isAuthServerEnabled &&
+      authServerOptions?.enableAuthorizeEndpoint !== false,
+    register:
+      isAuthServerEnabled &&
+      authServerOptions?.enableDynamicClientRegistration !== false &&
+      !provider.options.dynamicClientRegistrationOptions?.isDisabled,
+  };
 }

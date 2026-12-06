@@ -54,8 +54,66 @@ describe("descopeMcpAuthRouter", () => {
   });
 
   describe("metadata endpoints", () => {
-    it("should return OAuth server metadata", async () => {
+    it("should not serve OAuth server metadata by default", async () => {
       const response = await request(app).get(
+        "/.well-known/oauth-authorization-server",
+      );
+
+      expect(response.status).toBe(404);
+    });
+
+    it("should advertise only the mounted Authorization Server endpoints", async () => {
+      const cases = [
+        { enableAuthorizeEndpoint: false, authorize: false, register: true },
+        {
+          enableDynamicClientRegistration: false,
+          authorize: true,
+          register: false,
+        },
+      ];
+      for (const { authorize, register, ...options } of cases) {
+        const asApp = express();
+        asApp.use(
+          descopeMcpAuthRouter(
+            undefined,
+            new DescopeMcpProvider({
+              projectId: "test-project",
+              managementKey: "test-key",
+              serverUrl: "https://test.example.com",
+              authorizationServerOptions: { isDisabled: false, ...options },
+            }),
+          ),
+        );
+
+        const metadata = await request(asApp).get(
+          "/.well-known/oauth-authorization-server",
+        );
+        expect(metadata.body.authorization_endpoint).toBe(
+          authorize
+            ? "https://test.example.com/authorize"
+            : "https://api.descope.com/oauth2/v1/apps/authorize",
+        );
+        expect("registration_endpoint" in metadata.body).toBe(register);
+        expect((await request(asApp).get("/authorize")).status !== 404).toBe(
+          authorize,
+        );
+      }
+    });
+
+    it("should return OAuth server metadata when the Authorization Server is enabled", async () => {
+      const asApp = express();
+      asApp.use(
+        descopeMcpAuthRouter(
+          undefined,
+          new DescopeMcpProvider({
+            projectId: "test-project",
+            managementKey: "test-key",
+            serverUrl: "https://test.example.com",
+            authorizationServerOptions: { isDisabled: false },
+          }),
+        ),
+      );
+      const response = await request(asApp).get(
         "/.well-known/oauth-authorization-server",
       );
 

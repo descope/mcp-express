@@ -4,7 +4,20 @@ import cors from "cors";
 import { allowedMethods } from "../middleware/allowedMethods.js";
 import { DescopeMcpProvider } from "../provider.js";
 
-export function metadataHandler(provider: DescopeMcpProvider): RequestHandler {
+/** Which of the local Authorization Server endpoints are mounted. */
+export interface LocalAuthorizationServerEndpoints {
+  authorize: boolean;
+  register: boolean;
+}
+
+/**
+ * @param localEndpoints the endpoints actually mounted; advertised endpoints are limited to these.
+ * Omit it to keep advertising /authorize and /register as before.
+ */
+export function metadataHandler(
+  provider: DescopeMcpProvider,
+  localEndpoints?: LocalAuthorizationServerEndpoints,
+): RequestHandler {
   const issuer = provider.oauthMetadataIssuer;
 
   const authorization_endpoint = new URL("/authorize", provider.serverUrl).href;
@@ -32,7 +45,10 @@ export function metadataHandler(provider: DescopeMcpProvider): RequestHandler {
     issuer,
     service_documentation: provider.options.serviceDocumentationUrl,
 
-    authorization_endpoint,
+    authorization_endpoint:
+      localEndpoints && !localEndpoints.authorize
+        ? provider.descopeOAuthEndpoints.authorization.href
+        : authorization_endpoint,
     response_types_supported: ["code"],
     code_challenge_methods_supported: ["S256"],
 
@@ -45,7 +61,10 @@ export function metadataHandler(provider: DescopeMcpProvider): RequestHandler {
       ? ["client_secret_post"]
       : undefined,
 
-    registration_endpoint,
+    registration_endpoint:
+      localEndpoints && !localEndpoints.register
+        ? undefined
+        : registration_endpoint,
 
     scopes_supported: ["openid", ...scopes_supported],
   };
