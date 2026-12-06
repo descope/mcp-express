@@ -64,21 +64,22 @@ async function verifyAccessToken(
     throw new InvalidTokenError("Failed to validate token");
   });
 
+  // Session, refresh and id tokens are signed by the same project keys, so validateSession accepts them too.
+  if (authInfo.token.token_type !== "access_token") {
+    throw new InvalidTokenError("Token is not an access token");
+  }
+
   // Validate audience if specified
   const audience = provider.options.verifyTokenOptions?.audience;
-  if (audience) {
+  if (audience?.length) {
     const tokenAudience = authInfo.token.aud;
     if (!tokenAudience) {
       throw new InvalidTokenError("Token missing audience claim");
     }
 
-    const hasValidAudience = Array.isArray(tokenAudience)
-      ? tokenAudience.includes(audience)
-      : tokenAudience === audience;
-
-    if (!hasValidAudience) {
+    if (!hasExpectedAudience(tokenAudience as string | string[], audience)) {
       throw new InvalidTokenError(
-        `Invalid token audience. Expected: ${audience}`,
+        `Invalid token audience. Expected: ${[audience].flat().join(", ")}`,
       );
     }
   }
@@ -128,12 +129,24 @@ async function verifyAccessToken(
 
   const clientId = authInfo.token.azp as string;
 
-  return AuthInfoSchema.parse({
+  const parsed = AuthInfoSchema.safeParse({
     token: authInfo.jwt,
     clientId,
     scopes,
     expiresAt: authInfo.token.exp,
   });
+  if (!parsed.success) {
+    throw new InvalidTokenError("Token is missing required claims");
+  }
+  return parsed.data;
+}
+
+function hasExpectedAudience(
+  tokenAudience: string | string[],
+  expected: string | string[],
+): boolean {
+  const tokenAudiences = [tokenAudience].flat();
+  return [expected].flat().some((aud) => tokenAudiences.includes(aud));
 }
 
 function handleAuthError(

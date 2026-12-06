@@ -37,8 +37,8 @@ export const VerifyTokenOptionsSchema = z.object({
   /** Scopes to verify against the token */
   requiredScopes: z.array(z.string()).optional(),
 
-  /** Audience(s) to verify against the token */
-  audience: z.array(z.string()).optional(),
+  /** Audience(s) to verify against the token; the token must carry at least one of them */
+  audience: z.union([z.string(), z.array(z.string())]).optional(),
 
   /** Key to use for token verification */
   key: z.union([z.any(), z.string()]).optional(),

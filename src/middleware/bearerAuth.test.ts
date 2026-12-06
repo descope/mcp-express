@@ -64,6 +64,7 @@ describe("descopeMcpBearerAuth", () => {
         aud: "test-audience",
         scope: "openid", // Missing required scope
         azp: "client-id",
+        token_type: "access_token",
         exp: Date.now() + 3600000,
       },
     });
@@ -104,6 +105,7 @@ describe("descopeMcpBearerAuth", () => {
         aud: "test-audience",
         scope: "openid profile",
         azp: "client-id",
+        token_type: "access_token",
         exp: Date.now() + 3600000,
       },
     });
@@ -124,6 +126,7 @@ describe("descopeMcpBearerAuth", () => {
         aud: "test-audience",
         scope: "openid",
         azp: "client-id",
+        token_type: "access_token",
         exp: Date.now() + 3600000,
         resource: "https://different-server.com", // Wrong resource
       },
@@ -154,5 +157,102 @@ describe("descopeMcpBearerAuth", () => {
     const wwwAuth = response.headers["www-authenticate"];
     expect(wwwAuth).toContain('error="invalid_token"');
     expect(wwwAuth).toContain("Invalid token resource");
+  });
+
+  describe("token kind", () => {
+    const tokenKinds: [string, Record<string, unknown>][] = [
+      ["project session token", { aud: "test-audience", drn: "DS" }],
+      ["project refresh token", { aud: "test-audience", drn: "DSR" }],
+      [
+        "inbound app refresh token",
+        { aud: "test-audience", azp: "client-id", token_type: "refresh_token" },
+      ],
+      [
+        "inbound app id token",
+        { aud: "test-audience", azp: "client-id", token_type: "id_token" },
+      ],
+      [
+        "FAPI2 id token without token_type",
+        { aud: "test-audience", azp: "client-id" },
+      ],
+    ];
+
+    it.each(tokenKinds)("rejects a %s with 401", async (_kind, claims) => {
+      (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+        jwt: "valid-token",
+        token: { scope: "openid", exp: Date.now() + 3600000, ...claims },
+      });
+
+      const response = await request(app)
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(401);
+
+      expect(response.headers["www-authenticate"]).toContain(
+        'error="invalid_token"',
+      );
+    });
+
+    it("rejects an access token without azp with 401, not 500", async () => {
+      (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+        jwt: "valid-token",
+        token: {
+          aud: "test-audience",
+          scope: "openid",
+          token_type: "access_token",
+          exp: Date.now() + 3600000,
+        },
+      });
+
+      await request(app)
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(401);
+    });
+  });
+
+  describe("audience list", () => {
+    function appWithAudience(audience: string[]) {
+      const provider = {
+        ...mockProvider,
+        options: { verifyTokenOptions: { audience } },
+      } as unknown as DescopeMcpProvider;
+      const testApp = express();
+      testApp.use(descopeMcpBearerAuth(provider));
+      testApp.get("/protected", (req, res) => {
+        res.json({ message: "success" });
+      });
+      return testApp;
+    }
+
+    beforeEach(() => {
+      (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+        jwt: "valid-token",
+        token: {
+          aud: [
+            "client-id",
+            "project-id",
+            "https://mcp-server.example.com/mcp",
+          ],
+          azp: "client-id",
+          token_type: "access_token",
+          exp: Date.now() + 3600000,
+        },
+      });
+    });
+
+    it("accepts a token carrying one of the listed audiences", async () => {
+      await request(appWithAudience(["https://mcp-server.example.com/mcp"]))
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(200);
+    });
+
+    it("rejects a token carrying none of the listed audiences", async () => {
+      await request(appWithAudience(["https://other-server.example.com/mcp"]))
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(401);
+    });
   });
 });

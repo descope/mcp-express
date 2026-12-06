@@ -298,7 +298,7 @@ const provider = new DescopeMcpProvider({
   verifyTokenOptions: {
     requiredScopes: ["get-schema", "run-query"],
     // resourceIndicator: "your-resource", // optional
-    // audience: "your-audience", // optional (single value supported currently)
+    // audience: "your-audience", // optional, a string or a list; the token must carry at least one
   },
 });
 ```
