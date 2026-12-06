@@ -30,16 +30,11 @@ describe("descopeMcpBearerAuth", () => {
     jest.clearAllMocks();
   });
 
-  it("should include resource_metadata in WWW-Authenticate header on 401", async () => {
+  it("should send a challenge without an error code when the token is missing", async () => {
     const response = await request(app).get("/protected").expect(401);
 
-    const wwwAuth = response.headers["www-authenticate"];
-    expect(wwwAuth).toContain('error="invalid_token"');
-    expect(wwwAuth).toContain(
-      'error_description="Missing Authorization header"',
-    );
-    expect(wwwAuth).toContain(
-      'resource_metadata="https://mcp-server.example.com/.well-known/oauth-protected-resource"',
+    expect(response.headers["www-authenticate"]).toBe(
+      'Bearer scope="openid", resource_metadata="https://mcp-server.example.com/.well-known/oauth-protected-resource"',
     );
   });
 
@@ -50,7 +45,7 @@ describe("descopeMcpBearerAuth", () => {
       .expect(401);
 
     const wwwAuth = response.headers["www-authenticate"];
-    expect(wwwAuth).toContain('error="invalid_token"');
+    expect(wwwAuth).toContain('error="invalid_request"');
     expect(wwwAuth).toContain(
       'resource_metadata="https://mcp-server.example.com/.well-known/oauth-protected-resource"',
     );
@@ -157,6 +152,42 @@ describe("descopeMcpBearerAuth", () => {
     const wwwAuth = response.headers["www-authenticate"];
     expect(wwwAuth).toContain('error="invalid_token"');
     expect(wwwAuth).toContain("Invalid token resource");
+  });
+
+  it.each(["Basic abc", "Bearer ", "Bearer a b", "Bearer  token", "token"])(
+    "rejects the malformed Authorization header %j with invalid_request",
+    async (header) => {
+      const response = await request(app)
+        .get("/protected")
+        .set("Authorization", header)
+        .expect(401);
+
+      expect(response.headers["www-authenticate"]).toContain(
+        'error="invalid_request"',
+      );
+      expect(mockProvider.descope.validateSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not echo the granted scopes on a 403", async () => {
+    (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+      jwt: "valid-token",
+      token: {
+        aud: "test-audience",
+        scope: "profile",
+        azp: "client-id",
+        token_type: "access_token",
+        exp: Date.now() + 3600000,
+      },
+    });
+
+    const response = await request(app)
+      .get("/protected")
+      .set("Authorization", "Bearer valid-token")
+      .expect(403);
+
+    expect(response.headers["www-authenticate"]).not.toContain("profile");
+    expect(JSON.stringify(response.body)).not.toContain("profile");
   });
 
   describe("resource indicator", () => {
