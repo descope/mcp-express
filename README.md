@@ -300,9 +300,14 @@ const provider = new DescopeMcpProvider({
     requiredScopes: ["get-schema", "run-query"],
     // resourceIndicator: "your-resource", // optional
     // audience: "your-audience", // optional, a string or a list; the token must carry at least one
+    // allowTokensWithoutResource: true, // optional, see below
   },
 });
 ```
+
+With neither `audience` nor `resourceIndicator` set, a token must be bound to `serverUrl`: its `aud` (or `resource` claim) must hold a URL with the same origin and a path at or under `serverUrl`'s, which Descope adds when the client sends `serverUrl` as the RFC 8707 `resource` parameter. Other tokens get 401 `invalid_token`, including tokens the same project issued to other apps or MCP servers. Set `SERVER_URL` to the full MCP URL (including `/mcp`) for the tightest binding: an origin-only `SERVER_URL` accepts tokens bound to any path on that origin.
+
+Clients that send no `resource` get tokens bound to no server. `allowTokensWithoutResource: true` accepts those too, which also accepts any access token the same project issued without a resource; a token bound to another server is still rejected.
 
 ## Migrating from an existing MCP server
 

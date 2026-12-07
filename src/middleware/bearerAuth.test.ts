@@ -341,4 +341,127 @@ describe("descopeMcpBearerAuth", () => {
         .expect(401);
     });
   });
+
+  describe("default audience (no audience or resourceIndicator set)", () => {
+    function providerFor(
+      serverUrl: string,
+      verifyTokenOptions: Record<string, unknown> = {},
+    ) {
+      return {
+        ...mockProvider,
+        serverUrl,
+        options: { verifyTokenOptions },
+      } as unknown as DescopeMcpProvider;
+    }
+
+    function appFor(provider: DescopeMcpProvider) {
+      const testApp = express();
+      testApp.use(descopeMcpBearerAuth(provider));
+      testApp.get("/protected", (req, res) => {
+        res.json({ message: "success" });
+      });
+      return testApp;
+    }
+
+    function callWith(provider: DescopeMcpProvider, claims: object) {
+      (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+        jwt: "valid-token",
+        token: {
+          azp: "client-id",
+          token_type: "access_token",
+          exp: Date.now() + 3600000,
+          ...claims,
+        },
+      });
+      return request(appFor(provider))
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token");
+    }
+
+    const mcpUrl = "https://mcp-server.example.com/mcp";
+    const origin = "https://mcp-server.example.com";
+
+    it.each([
+      [mcpUrl, ["client-id", "project-id", mcpUrl], 200],
+      [mcpUrl, ["client-id", "project-id", `${mcpUrl}/`], 200],
+      [mcpUrl, ["client-id", "project-id", `${mcpUrl}-other`], 401],
+      [mcpUrl, ["client-id", "project-id", origin], 401],
+      [
+        mcpUrl,
+        ["client-id", "project-id", "https://other-mcp.example/mcp"],
+        401,
+      ],
+      [mcpUrl, ["client-id", "project-id"], 401],
+      [origin, ["client-id", "project-id", `${origin}/`], 200],
+      [origin, ["client-id", "project-id", mcpUrl], 200],
+    ])("serverUrl %s, aud %j -> %i", async (serverUrl, aud, status) => {
+      await callWith(providerFor(serverUrl), { aud }).expect(status);
+    });
+
+    it("accepts a resource claim bound to serverUrl", async () => {
+      await callWith(providerFor(mcpUrl), {
+        aud: "other-issuer-audience",
+        resource: mcpUrl,
+      }).expect(200);
+    });
+
+    it("rejects with the server URL in the challenge", async () => {
+      const response = await callWith(providerFor(mcpUrl), {
+        aud: ["client-id", "project-id"],
+      }).expect(401);
+      expect(response.headers["www-authenticate"]).toContain(
+        `error_description="Token audience does not include ${mcpUrl}"`,
+      );
+    });
+
+    describe("with allowTokensWithoutResource", () => {
+      const optOut = { allowTokensWithoutResource: true };
+
+      it("accepts a token bound to no resource", async () => {
+        await callWith(providerFor(mcpUrl, optOut), {
+          aud: ["client-id", "project-id"],
+        }).expect(200);
+      });
+
+      it("accepts a token whose only URL in aud is its URL client id", async () => {
+        await callWith(providerFor(mcpUrl, optOut), {
+          azp: "https://client.example/metadata.json",
+          aud: ["https://client.example/metadata.json", "project-id"],
+        }).expect(200);
+      });
+
+      it("still rejects a token bound to another server", async () => {
+        await callWith(providerFor(mcpUrl, optOut), {
+          aud: ["client-id", "project-id", "https://other-mcp.example/mcp"],
+        }).expect(401);
+      });
+    });
+
+    it("is skipped when audience is set", async () => {
+      await callWith(providerFor(mcpUrl, { audience: "project-id" }), {
+        aud: ["client-id", "project-id"],
+      }).expect(200);
+    });
+
+    it("is skipped when resourceIndicator is set", async () => {
+      await callWith(
+        providerFor(mcpUrl, { resourceIndicator: "https://other.example" }),
+        { aud: ["client-id", "project-id", "https://other.example"] },
+      ).expect(200);
+    });
+
+    it("warns once per provider", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const provider = providerFor(mcpUrl);
+      await callWith(provider, { aud: ["client-id", "project-id"] }).expect(
+        401,
+      );
+      await callWith(provider, { aud: ["client-id", "project-id"] }).expect(
+        401,
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain("allowTokensWithoutResource");
+      warn.mockRestore();
+    });
+  });
 });

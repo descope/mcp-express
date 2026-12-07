@@ -176,7 +176,12 @@ describe("descopeMcpAuthRouter", () => {
       Object.assign(toolProvider.descope, {
         validateSession: jest.fn(async () => ({
           jwt: "valid-token",
-          token: { azp: "client-id", token_type: "access_token", scope },
+          token: {
+            azp: "client-id",
+            token_type: "access_token",
+            aud: ["client-id", "project-id", "https://test.example.com/mcp"],
+            scope,
+          },
         })),
       });
       const toolApp = express();
@@ -331,7 +336,12 @@ describe("descopeMcpAuthRouter", () => {
         Object.assign(asyncProvider.descope, {
           validateSession: jest.fn(async () => ({
             jwt: "valid-token",
-            token: { azp: "client-id", token_type: "access_token", scope: "x" },
+            token: {
+              azp: "client-id",
+              token_type: "access_token",
+              aud: ["client-id", "project-id", "https://test.example.com/mcp"],
+              scope: "x",
+            },
           })),
         });
         const asyncApp = express();
@@ -361,7 +371,12 @@ describe("descopeMcpAuthRouter", () => {
       Object.assign(asyncProvider.descope, {
         validateSession: jest.fn(async () => ({
           jwt: "valid-token",
-          token: { azp: "client-id", token_type: "access_token", scope: "y" },
+          token: {
+            azp: "client-id",
+            token_type: "access_token",
+            aud: ["client-id", "project-id", "https://test.example.com/mcp"],
+            scope: "y",
+          },
         })),
       });
       const asyncApp = express();

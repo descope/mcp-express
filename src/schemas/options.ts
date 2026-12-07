@@ -47,6 +47,12 @@ export const VerifyTokenOptionsSchema = z.object({
 
   /** Resource indicator to validate according to RFC 8707 */
   resourceIndicator: z.string().min(1).optional(),
+
+  /**
+   * With neither `audience` nor `resourceIndicator` set, a token must be bound to `serverUrl` (RFC 8707).
+   * Set to true to also accept tokens bound to no resource, from clients that send none.
+   */
+  allowTokensWithoutResource: z.boolean().optional(),
 });
 
 /**

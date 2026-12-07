@@ -1,4 +1,5 @@
 import { RequestHandler } from "express";
+import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import {
   InsufficientScopeError,
   InvalidRequestError,
@@ -78,6 +79,10 @@ async function verifyAccessToken(
     throw new InvalidTokenError("Token is not an access token");
   }
 
+  if (!hasExplicitAudienceCheck(provider)) {
+    assertTokenIsForThisServer(authInfo.token, provider);
+  }
+
   // Validate audience if specified
   const audience = provider.options.verifyTokenOptions?.audience;
   if (audience?.length) {
@@ -149,6 +154,61 @@ async function verifyAccessToken(
     throw new InvalidTokenError("Token is missing required claims");
   }
   return parsed.data;
+}
+
+function hasExplicitAudienceCheck(provider: DescopeMcpProvider): boolean {
+  const options = provider.options.verifyTokenOptions;
+  return Boolean(options?.audience?.length || options?.resourceIndicator);
+}
+
+const providersWarnedAboutAudience = new WeakSet<DescopeMcpProvider>();
+
+// Descope sets aud to [clientId, projectId] plus the RFC 8707 resource the client sent; other issuers use a resource claim.
+function assertTokenIsForThisServer(
+  token: Record<string, unknown>,
+  provider: DescopeMcpProvider,
+): void {
+  const boundResources = [token.aud, token.resource]
+    .flat()
+    .filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry !== token.azp && URL.canParse(entry),
+    );
+  if (boundResources.some((entry) => isUnderServerUrl(entry, provider))) {
+    return;
+  }
+  if (
+    !boundResources.length &&
+    provider.options.verifyTokenOptions?.allowTokensWithoutResource
+  ) {
+    return;
+  }
+
+  if (!providersWarnedAboutAudience.has(provider)) {
+    providersWarnedAboutAudience.add(provider);
+    console.warn(
+      `Rejected a token not bound to ${provider.serverUrl}. Clients must send it as the resource parameter; ` +
+        "set verifyTokenOptions.allowTokensWithoutResource to accept clients that send no resource.",
+    );
+  }
+  throw new InvalidTokenError(
+    `Token audience does not include ${provider.serverUrl}`,
+  );
+}
+
+// Same rule the MCP SDK client uses to match a resource to its server: same origin, path at or under serverUrl's.
+function isUnderServerUrl(
+  resource: string,
+  provider: DescopeMcpProvider,
+): boolean {
+  try {
+    return checkResourceAllowed({
+      requestedResource: resource,
+      configuredResource: provider.serverUrl,
+    });
+  } catch {
+    return false;
+  }
 }
 
 function hasExpectedAudience(
