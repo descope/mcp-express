@@ -320,6 +320,65 @@ describe("descopeMcpAuthRouter", () => {
       }
     });
 
+    it("answers 500 when an async tool registration rejects on a request", async () => {
+      const unhandled = jest.fn();
+      process.on("unhandledRejection", unhandled);
+      try {
+        const asyncProvider = new DescopeMcpProvider({
+          projectId: "test-project",
+          serverUrl: "https://test.example.com/mcp",
+        });
+        Object.assign(asyncProvider.descope, {
+          validateSession: jest.fn(async () => ({
+            jwt: "valid-token",
+            token: { azp: "client-id", token_type: "access_token", scope: "x" },
+          })),
+        });
+        const asyncApp = express();
+        asyncApp.use(express.json());
+        asyncApp.use(
+          descopeMcpAuthRouter(
+            (async () => {
+              throw new Error("registration failed");
+            }) as unknown as () => void,
+            asyncProvider,
+          ),
+        );
+
+        await mcp(asyncApp, callScopedTool).expect(500);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off("unhandledRejection", unhandled);
+      }
+    });
+
+    it("challenges a tool registered after an await", async () => {
+      const asyncProvider = new DescopeMcpProvider({
+        projectId: "test-project",
+        serverUrl: "https://test.example.com/mcp",
+      });
+      Object.assign(asyncProvider.descope, {
+        validateSession: jest.fn(async () => ({
+          jwt: "valid-token",
+          token: { azp: "client-id", token_type: "access_token", scope: "y" },
+        })),
+      });
+      const asyncApp = express();
+      asyncApp.use(express.json());
+      asyncApp.use(
+        descopeMcpAuthRouter(
+          (async (server: Parameters<typeof scopedTool>[0]) => {
+            await Promise.resolve();
+            scopedTool(server);
+          }) as unknown as () => void,
+          asyncProvider,
+        ),
+      );
+
+      await mcp(asyncApp, callScopedTool).expect(403);
+    });
+
     it("still lists the tool so clients can step up", async () => {
       const response = await mcp(appWithToken("y"), {
         jsonrpc: "2.0",

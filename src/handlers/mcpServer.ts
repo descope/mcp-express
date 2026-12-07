@@ -69,7 +69,14 @@ export function createMcpServerHandler(
 
     // Register tools if provided
     if (toolRegistration) {
-      toolRegistration(server);
+      try {
+        // An async registration typechecks as (server) => void; await it so a rejection
+        // answers this request instead of crashing the process, and its tools exist below.
+        await (toolRegistration(server) as unknown);
+      } catch (error) {
+        sendInternalError(res, error);
+        return;
+      }
     }
 
     const missingToolScopes =
@@ -101,15 +108,7 @@ export function createMcpServerHandler(
         server.close();
       });
     } catch (error) {
-      console.error("MCP server error:", error);
-      res.status(500).json({
-        jsonrpc: "2.0",
-        error: {
-          code: -32603,
-          message: "Internal server error",
-        },
-        id: null,
-      });
+      sendInternalError(res, error);
     }
   };
 }
@@ -142,4 +141,16 @@ function findMissingToolScopes(
     }
   }
   return missing.size ? [...missing] : undefined;
+}
+
+function sendInternalError(res: Response, error: unknown): void {
+  console.error("MCP server error:", error);
+  res.status(500).json({
+    jsonrpc: "2.0",
+    error: {
+      code: -32603,
+      message: "Internal server error",
+    },
+    id: null,
+  });
 }
