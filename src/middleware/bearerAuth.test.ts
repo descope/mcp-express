@@ -391,9 +391,10 @@ describe("descopeMcpBearerAuth", () => {
         ["client-id", "project-id", "https://other-mcp.example/mcp"],
         401,
       ],
-      [mcpUrl, ["client-id", "project-id"], 401],
+      [mcpUrl, ["client-id", "project-id"], 200],
       [origin, ["client-id", "project-id", `${origin}/`], 200],
       [origin, ["client-id", "project-id", mcpUrl], 200],
+      [`${mcpUrl}/`, ["client-id", "project-id", mcpUrl], 200],
     ])("serverUrl %s, aud %j -> %i", async (serverUrl, aud, status) => {
       await callWith(providerFor(serverUrl), { aud }).expect(status);
     });
@@ -407,33 +408,33 @@ describe("descopeMcpBearerAuth", () => {
 
     it("rejects with the server URL in the challenge", async () => {
       const response = await callWith(providerFor(mcpUrl), {
-        aud: ["client-id", "project-id"],
+        aud: ["client-id", "project-id", "https://other-mcp.example/mcp"],
       }).expect(401);
       expect(response.headers["www-authenticate"]).toContain(
         `error_description="Token audience does not include ${mcpUrl}"`,
       );
     });
 
-    describe("with allowTokensWithoutResource", () => {
-      const optOut = { allowTokensWithoutResource: true };
+    it("accepts a token whose only URL in aud is its URL client id", async () => {
+      await callWith(providerFor(mcpUrl), {
+        azp: "https://client.example/metadata.json",
+        aud: ["https://client.example/metadata.json", "project-id"],
+      }).expect(200);
+    });
 
-      it("accepts a token bound to no resource", async () => {
-        await callWith(providerFor(mcpUrl, optOut), {
+    describe("with allowTokensWithoutResource: false", () => {
+      const strict = { allowTokensWithoutResource: false };
+
+      it("rejects a token bound to no resource", async () => {
+        await callWith(providerFor(mcpUrl, strict), {
           aud: ["client-id", "project-id"],
-        }).expect(200);
-      });
-
-      it("accepts a token whose only URL in aud is its URL client id", async () => {
-        await callWith(providerFor(mcpUrl, optOut), {
-          azp: "https://client.example/metadata.json",
-          aud: ["https://client.example/metadata.json", "project-id"],
-        }).expect(200);
-      });
-
-      it("still rejects a token bound to another server", async () => {
-        await callWith(providerFor(mcpUrl, optOut), {
-          aud: ["client-id", "project-id", "https://other-mcp.example/mcp"],
         }).expect(401);
+      });
+
+      it("accepts a token bound to serverUrl", async () => {
+        await callWith(providerFor(mcpUrl, strict), {
+          aud: ["client-id", "project-id", mcpUrl],
+        }).expect(200);
       });
     });
 
@@ -453,14 +454,11 @@ describe("descopeMcpBearerAuth", () => {
     it("warns once per provider", async () => {
       const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
       const provider = providerFor(mcpUrl);
-      await callWith(provider, { aud: ["client-id", "project-id"] }).expect(
-        401,
-      );
-      await callWith(provider, { aud: ["client-id", "project-id"] }).expect(
-        401,
-      );
+      const otherServer = ["client-id", "project-id", "https://other.example"];
+      await callWith(provider, { aud: otherServer }).expect(401);
+      await callWith(provider, { aud: otherServer }).expect(401);
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0][0]).toContain("allowTokensWithoutResource");
+      expect(warn.mock.calls[0][0]).toContain("SERVER_URL");
       warn.mockRestore();
     });
   });

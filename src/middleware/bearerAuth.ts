@@ -177,9 +177,10 @@ function assertTokenIsForThisServer(
   if (boundResources.some((entry) => isUnderServerUrl(entry, provider))) {
     return;
   }
+  // Default on: Descope's refresh_token and client_credentials grants don't bind a resource yet.
   if (
     !boundResources.length &&
-    provider.options.verifyTokenOptions?.allowTokensWithoutResource
+    provider.options.verifyTokenOptions?.allowTokensWithoutResource !== false
   ) {
     return;
   }
@@ -187,8 +188,8 @@ function assertTokenIsForThisServer(
   if (!providersWarnedAboutAudience.has(provider)) {
     providersWarnedAboutAudience.add(provider);
     console.warn(
-      `Rejected a token not bound to ${provider.serverUrl}. Clients must send it as the resource parameter; ` +
-        "set verifyTokenOptions.allowTokensWithoutResource to accept clients that send no resource.",
+      `Rejected a token not bound to ${provider.serverUrl}. ` +
+        "Check that SERVER_URL is the URL clients connect to and send as the resource parameter.",
     );
   }
   throw new InvalidTokenError(
@@ -204,7 +205,7 @@ function isUnderServerUrl(
   try {
     return checkResourceAllowed({
       requestedResource: resource,
-      configuredResource: provider.serverUrl,
+      configuredResource: provider.serverUrl.replace(/\/$/, ""),
     });
   } catch {
     return false;

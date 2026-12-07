@@ -300,14 +300,14 @@ const provider = new DescopeMcpProvider({
     requiredScopes: ["get-schema", "run-query"],
     // resourceIndicator: "your-resource", // optional
     // audience: "your-audience", // optional, a string or a list; the token must carry at least one
-    // allowTokensWithoutResource: true, // optional, see below
+    // allowTokensWithoutResource: false, // optional, see below
   },
 });
 ```
 
-With neither `audience` nor `resourceIndicator` set, a token must be bound to `serverUrl`: its `aud` (or `resource` claim) must hold a URL with the same origin and a path at or under `serverUrl`'s, which Descope adds when the client sends `serverUrl` as the RFC 8707 `resource` parameter. Other tokens get 401 `invalid_token`, including tokens the same project issued to other apps or MCP servers. Set `SERVER_URL` to the full MCP URL (including `/mcp`) for the tightest binding: an origin-only `SERVER_URL` accepts tokens bound to any path on that origin.
+With neither `audience` nor `resourceIndicator` set, a token bound to a resource must be bound to `serverUrl`: if its `aud` (or `resource` claim) holds URLs, one must have the same origin and a path at or under `serverUrl`'s. Descope adds that URL when the client sends the RFC 8707 `resource` parameter at authorization, and MCP server clients get the MCP server's URL even without it. A token bound to another MCP server or app gets 401 `invalid_token`. Set `SERVER_URL` to the full MCP URL (including `/mcp`) for the tightest binding: an origin-only `SERVER_URL` accepts tokens bound to any path on that origin.
 
-Clients that send no `resource` get tokens bound to no server. `allowTokensWithoutResource: true` accepts those too, which also accepts any access token the same project issued without a resource; a token bound to another server is still rejected.
+Tokens bound to no resource are accepted: today Descope's `refresh_token` and `client_credentials` grants don't add one, and tokens issued before the client sent `resource` have none. Set `allowTokensWithoutResource: false` to reject them too, once every client of the server gets bound tokens.
 
 ## Migrating from an existing MCP server
 

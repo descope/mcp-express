@@ -49,8 +49,8 @@ export const VerifyTokenOptionsSchema = z.object({
   resourceIndicator: z.string().min(1).optional(),
 
   /**
-   * With neither `audience` nor `resourceIndicator` set, a token must be bound to `serverUrl` (RFC 8707).
-   * Set to true to also accept tokens bound to no resource, from clients that send none.
+   * With neither `audience` nor `resourceIndicator` set, a token bound to a resource must be bound to `serverUrl` (RFC 8707).
+   * Tokens bound to no resource are accepted unless this is false.
    */
   allowTokensWithoutResource: z.boolean().optional(),
 });
