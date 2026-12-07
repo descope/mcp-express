@@ -309,6 +309,8 @@ With neither `audience` nor `resourceIndicator` set, a token bound to a resource
 
 Tokens bound to no resource are accepted: today Descope's `refresh_token` and `client_credentials` grants don't add one, and tokens issued before the client sent `resource` have none. Set `allowTokensWithoutResource: false` to reject them too, once every client of the server gets bound tokens.
 
+If your app's default audience (or a JWT template `aud`) is a URL-like value outside `serverUrl`, such as `https://api.example.com` or `api://x`, its tokens look bound to another server and get 401. Set `verifyTokenOptions.audience` to that value instead, which replaces this check.
+
 ## Migrating from an existing MCP server
 
 Already have a plain MCP server using `server.registerTool`? Here’s the simplest path:
