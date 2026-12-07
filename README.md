@@ -25,7 +25,7 @@ Drop‑in Express middleware and helpers to add secure auth to your Model Contex
 
 - A Descope project
 - An Express app
-- Node.js 18+
+- Node.js 20.19+ or 22.12+
 
 ## Installation
 
