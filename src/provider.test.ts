@@ -148,6 +148,17 @@ describe("DescopeMcpProvider", () => {
       },
     );
 
+    it("should reject an empty verifyTokenOptions.resourceIndicator", () => {
+      expect(
+        () =>
+          new DescopeMcpProvider({
+            projectId: "test-project",
+            serverUrl: "https://test.example.com",
+            verifyTokenOptions: { resourceIndicator: "" },
+          }),
+      ).toThrow("Invalid verifyTokenOptions: resourceIndicator");
+    });
+
     it("should accept verifyTokenOptions.audience as a string or a list", () => {
       for (const audience of ["https://a", ["https://a", "https://b"]]) {
         expect(

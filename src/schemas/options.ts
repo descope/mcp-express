@@ -46,7 +46,7 @@ export const VerifyTokenOptionsSchema = z.object({
   key: z.union([z.any(), z.string()]).optional(),
 
   /** Resource indicator to validate according to RFC 8707 */
-  resourceIndicator: z.string().optional(),
+  resourceIndicator: z.string().min(1).optional(),
 });
 
 /**
