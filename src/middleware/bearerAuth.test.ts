@@ -41,7 +41,7 @@ describe("descopeMcpBearerAuth", () => {
   it("should include resource_metadata in WWW-Authenticate header on invalid token format", async () => {
     const response = await request(app)
       .get("/protected")
-      .set("Authorization", "InvalidFormat")
+      .set("Authorization", "Bearer a b")
       .expect(401);
 
     const wwwAuth = response.headers["www-authenticate"];
@@ -155,7 +155,20 @@ describe("descopeMcpBearerAuth", () => {
     expect(wwwAuth).toContain("Invalid token resource");
   });
 
-  it.each(["Basic abc", "Bearer ", "Bearer a b", "Bearer  token", "token"])(
+  it.each(["Basic abc", "token"])(
+    "answers another scheme %j like a missing header, with no error code",
+    async (header) => {
+      const response = await request(app)
+        .get("/protected")
+        .set("Authorization", header)
+        .expect(401);
+
+      expect(response.headers["www-authenticate"]).not.toContain("error=");
+      expect(mockProvider.descope.validateSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["Bearer", "Bearer ", "Bearer a b", "Bearer  token"])(
     "rejects the malformed Authorization header %j with invalid_request",
     async (header) => {
       const response = await request(app)
@@ -342,6 +355,70 @@ describe("descopeMcpBearerAuth", () => {
     });
   });
 
+  it.each([
+    ["https://mcp-server.example.com", "https://mcp-server.example.com/", 200],
+    ["https://mcp-server.example.com/", "https://mcp-server.example.com", 200],
+    ["my-resource", "my-resource", 200],
+    ["my-resource", "my-resource/", 401],
+  ])(
+    "resourceIndicator %s, token resource %s -> %i",
+    async (resourceIndicator, resource, status) => {
+      (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+        jwt: "valid-token",
+        token: {
+          azp: "client-id",
+          token_type: "access_token",
+          exp: Date.now() + 3600000,
+          aud: ["client-id", resource],
+        },
+      });
+      const testApp = express();
+      testApp.use(
+        descopeMcpBearerAuth({
+          ...mockProvider,
+          options: { verifyTokenOptions: { resourceIndicator } },
+        } as unknown as DescopeMcpProvider),
+      );
+      testApp.get("/protected", (req, res) => {
+        res.json({ message: "success" });
+      });
+      await request(testApp)
+        .get("/protected")
+        .set("Authorization", "Bearer valid-token")
+        .expect(status);
+    },
+  );
+
+  it("escapes the token's scopes in the challenge", async () => {
+    (mockProvider.descope.validateSession as jest.Mock).mockResolvedValue({
+      jwt: "valid-token",
+      token: {
+        aud: "test-audience",
+        scope: 'a"b c\\d e\nf',
+        azp: "client-id",
+        token_type: "access_token",
+        exp: Date.now() + 3600000,
+      },
+    });
+    const testApp = express();
+    testApp.use(
+      descopeMcpBearerAuth({
+        ...mockProvider,
+        options: { verifyTokenOptions: { requiredScopes: ["openid"] } },
+      } as unknown as DescopeMcpProvider),
+    );
+    testApp.get("/protected", (req, res) => {
+      res.json({ message: "success" });
+    });
+    const response = await request(testApp)
+      .get("/protected")
+      .set("Authorization", "Bearer valid-token")
+      .expect(403);
+    expect(response.headers["www-authenticate"]).toContain(
+      'scope="a\\"b c\\\\d ef openid"',
+    );
+  });
+
   describe("default audience (no audience or resourceIndicator set)", () => {
     function providerFor(
       serverUrl: string,
@@ -395,6 +472,10 @@ describe("descopeMcpBearerAuth", () => {
       [origin, ["client-id", "project-id", `${origin}/`], 200],
       [origin, ["client-id", "project-id", mcpUrl], 200],
       [`${mcpUrl}/`, ["client-id", "project-id", mcpUrl], 200],
+      [mcpUrl, ["client-id", "project-id", "my-api"], 200],
+      [mcpUrl, ["client-id", "project-id", "api://x"], 200],
+      [mcpUrl, ["client-id", "project-id", "app:prod"], 200],
+      [mcpUrl, ["client-id", "project-id", "localhost:3000"], 200],
     ])("serverUrl %s, aud %j -> %i", async (serverUrl, aud, status) => {
       await callWith(providerFor(serverUrl), { aud }).expect(status);
     });
@@ -425,11 +506,12 @@ describe("descopeMcpBearerAuth", () => {
     describe("with allowTokensWithoutResource: false", () => {
       const strict = { allowTokensWithoutResource: false };
 
-      it("rejects a token bound to no resource", async () => {
-        await callWith(providerFor(mcpUrl, strict), {
-          aud: ["client-id", "project-id"],
-        }).expect(401);
-      });
+      it.each([[["client-id", "project-id"]], [["client-id", "api://x"]]])(
+        "rejects a token bound to no server, aud %j",
+        async (aud) => {
+          await callWith(providerFor(mcpUrl, strict), { aud }).expect(401);
+        },
+      );
 
       it("accepts a token bound to serverUrl", async () => {
         await callWith(providerFor(mcpUrl, strict), {

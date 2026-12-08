@@ -17,6 +17,7 @@ Drop‑in Express middleware and helpers to add secure auth to your Model Contex
   - Legacy Authorization Server Mode (not recommended)
   - Verify Token Options
 - Migrating from an existing MCP server
+- Upgrading from 1.x
 - Migration from v0.0.x
 - Attribution
 - License
@@ -176,7 +177,7 @@ Short answer: choose `defineTool` for brevity and great type inference; choose `
 - Same capabilities
   - `defineTool` is a thin wrapper over `registerAuthenticatedTool`.
   - Both support input (Zod shape), optional output schema, annotations, and scopes.
-  - A call to a tool whose scopes the token lacks gets HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."`, so clients can step up. This needs the request body parsed (`app.use(express.json())`); without it the tool still refuses the call, as a tool error. In a batch, one under-scoped call fails the whole request.
+  - A call to a tool whose scopes the token lacks gets HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."`, so clients can step up. This needs the request body parsed (`app.use(express.json())`); without it the tool still refuses the call, as a tool error. In a batch, one under-scoped call fails the whole request. `tools/list` leaves out the tools the token has no scope for.
 - Why `defineTool`
   - Concise, single-object config.
   - Cleaner TypeScript inference for `(args, extra)` when you provide `input`.
@@ -305,11 +306,11 @@ const provider = new DescopeMcpProvider({
 });
 ```
 
-With neither `audience` nor `resourceIndicator` set, a token bound to a resource must be bound to `serverUrl`: if its `aud` (or `resource` claim) holds URLs, one must have the same origin and a path at or under `serverUrl`'s. Descope adds that URL when the client sends the RFC 8707 `resource` parameter at authorization, and MCP server clients get the MCP server's URL even without it. A token bound to another MCP server or app gets 401 `invalid_token`. Set `SERVER_URL` to the full MCP URL (including `/mcp`) for the tightest binding: an origin-only `SERVER_URL` accepts tokens bound to any path on that origin.
+With neither `audience` nor `resourceIndicator` set, a token bound to a resource must be bound to `serverUrl`: if its `aud` (or `resource` claim) holds http(s) URLs, one must have the same origin and a path at or under `serverUrl`'s. Descope adds that URL when the client sends the RFC 8707 `resource` parameter at authorization, and MCP server clients get the MCP server's URL even without it. A token bound to another MCP server or app gets 401 `invalid_token`. Set `SERVER_URL` to the full MCP URL (including `/mcp`) for the tightest binding: an origin-only `SERVER_URL` accepts tokens bound to any path on that origin.
 
 Tokens bound to no resource are accepted: today Descope's `refresh_token` and `client_credentials` grants don't add one, and tokens issued before the client sent `resource` have none. Set `allowTokensWithoutResource: false` to reject them too, once every client of the server gets bound tokens.
 
-If your app's default audience (or a JWT template `aud`) is a URL-like value outside `serverUrl`, such as `https://api.example.com` or `api://x`, its tokens look bound to another server and get 401. Set `verifyTokenOptions.audience` to that value instead, which replaces this check.
+If your app's default audience (or a JWT template `aud`) is an http(s) URL outside `serverUrl`, such as `https://api.example.com`, its tokens look bound to another server and get 401. Other audiences, such as `my-api` or `api://x`, don't name a server and count as no resource. Set `verifyTokenOptions.audience` to that value instead, which replaces this check.
 
 ## Migrating from an existing MCP server
 
@@ -375,6 +376,18 @@ const whoami = registerAuthenticatedTool("whoami", { description: "Return identi
 - Use `extra.getOutboundToken(appId, scopes?)` to fetch outbound tokens.
 
 If you can’t use the router, the lower-level pieces exist (`descopeMcpBearerAuth` and `createMcpServerHandler` on `POST /mcp`), but the router is the simplest and safest path.
+
+## Upgrading from 1.x
+
+2.0.0 changes what a working 1.6.0 server accepts. Check each item:
+
+- **Only OAuth access tokens are accepted.** Refresh, ID and session tokens, and access-key JWTs, get 401. Send access tokens; machine-to-machine callers use the `client_credentials` grant.
+- **Tokens bound to another server get 401.** See [Verify Token Options](#verify-token-options): set `SERVER_URL` to the URL clients connect to, and if your app's default audience is an http(s) URL outside it, set `verifyTokenOptions.audience`. Tokens bound to no resource are still accepted unless `allowTokensWithoutResource` is `false`.
+- **Invalid `verifyTokenOptions` throw at startup**, for example an empty `audience` or `resourceIndicator`. They used to fail every request.
+- **A tool call missing its scopes gets 403** with `insufficient_scope` instead of 200 with a tool error, and `tools/list` hides tools the token can't call. The 403 needs `app.use(express.json())` before the router.
+- **`toolRegistration` also runs once at startup**, on a server with no request, to list the tools' scopes in `scopes_supported`. It should only register tools: other side effects run once more, and tools registered after an `await` are left out of that list.
+- **`/.well-known/oauth-authorization-server` is served only when** the local `/authorize` or `/register` endpoint is enabled. Clients find the Descope authorization server in the protected resource metadata.
+- **Dependencies:** `@descope/node-sdk` 3, which needs Node `^20.19.0 || >=22.12.0`, and zod 4 (was 3); build `inputSchema` shapes with zod 4.
 
 ## Migration from v0.0.x
 

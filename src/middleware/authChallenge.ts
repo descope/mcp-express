@@ -11,16 +11,27 @@ import {
 function protectedResourceMetadataUrl(
   serverUrl: string | undefined,
 ): string | undefined {
-  return serverUrl
-    ? new URL("/.well-known/oauth-protected-resource", serverUrl).href
-    : undefined;
+  if (!serverUrl) return undefined;
+  // RFC 9728 section 3.1: the resource path goes after the well-known segment; the router serves both.
+  const resourcePath = new URL(serverUrl).pathname.replace(/\/+$/, "");
+  return new URL(
+    `/.well-known/oauth-protected-resource${resourcePath}`,
+    serverUrl,
+  ).href;
 }
 
 function bearerChallenge(params: Record<string, string | undefined>): string {
   const fields = Object.entries(params)
     .filter(([, value]) => value)
-    .map(([key, value]) => `${key}="${value}"`);
+    .map(([key, value]) => `${key}="${quotedStringContent(value!)}"`);
   return `Bearer ${fields.join(", ")}`;
+}
+
+// Scopes come from the token; a character setHeader rejects would throw inside the error handler.
+function quotedStringContent(value: string): string {
+  return value
+    .replace(/[^\t\x20-\x7e\x80-\xff]/g, "")
+    .replace(/["\\]/g, "\\$&");
 }
 
 // RFC 6750 section 3.1: a request without credentials gets a challenge with no error code.

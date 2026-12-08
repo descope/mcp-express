@@ -213,8 +213,19 @@ export function registerAuthenticatedTool(
     };
 
     recordToolScopes(server, name, requiredScopes);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (server as any).registerTool(name, config as any, wrapped as any);
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const tool = (server as any).registerTool(
+      name,
+      config as any,
+      wrapped as any,
+    );
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    // Leaves it out of tools/list; a tools/call to it still gets the 403 before the transport runs.
+    const authInfo = getRequestContext(server as ServerWithContext)?.authInfo;
+    if (authInfo && !hasAllScopes(authInfo, requiredScopes)) {
+      tool.disable();
+    }
+    return tool;
   };
 }
 

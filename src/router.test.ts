@@ -168,7 +168,7 @@ describe("descopeMcpAuthRouter", () => {
       handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
     });
 
-    function appWithToken(scope: string) {
+    function appWithToken(scope: string, parseJson = true) {
       const toolProvider = new DescopeMcpProvider({
         projectId: "test-project",
         serverUrl: "https://test.example.com/mcp",
@@ -185,7 +185,7 @@ describe("descopeMcpAuthRouter", () => {
         })),
       });
       const toolApp = express();
-      toolApp.use(express.json());
+      if (parseJson) toolApp.use(express.json());
       toolApp.use(
         descopeMcpAuthRouter((server) => {
           scopedTool(server);
@@ -219,7 +219,7 @@ describe("descopeMcpAuthRouter", () => {
       expect(wwwAuth).toContain('error="insufficient_scope"');
       expect(wwwAuth).toContain('scope="y x"');
       expect(wwwAuth).toContain(
-        'resource_metadata="https://test.example.com/.well-known/oauth-protected-resource"',
+        'resource_metadata="https://test.example.com/.well-known/oauth-protected-resource/mcp"',
       );
     });
 
@@ -394,14 +394,33 @@ describe("descopeMcpAuthRouter", () => {
       await mcp(asyncApp, callScopedTool).expect(403);
     });
 
-    it("still lists the tool so clients can step up", async () => {
-      const response = await mcp(appWithToken("y"), {
-        jsonrpc: "2.0",
-        id: 3,
-        method: "tools/list",
-      }).expect(200);
-      expect(response.text).toContain("scoped_x");
+    it("warns once when the body is not parsed", async () => {
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const app = appWithToken("y", false);
+      await mcp(app, callScopedTool);
+      await mcp(app, callScopedTool);
+      expect(
+        warn.mock.calls.filter(([message]) =>
+          String(message).includes("express.json()"),
+        ),
+      ).toHaveLength(1);
+      warn.mockRestore();
     });
+
+    it.each([
+      ["y", false],
+      ["x", true],
+    ])(
+      "with scope %s, tools/list shows scoped_x: %s",
+      async (scope, listed) => {
+        const response = await mcp(appWithToken(scope), {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/list",
+        }).expect(200);
+        expect(response.text.includes("scoped_x")).toBe(listed);
+      },
+    );
   });
 
   describe("path-aware protected resource metadata", () => {

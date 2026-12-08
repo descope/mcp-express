@@ -79,6 +79,9 @@ export function createMcpServerHandler(
       }
     }
 
+    if (req.body === undefined) {
+      warnOnceAboutUnparsedBody();
+    }
     const missingToolScopes =
       authInfo &&
       findMissingToolScopes(req.body, getToolScopes(server), authInfo.scopes);
@@ -111,6 +114,17 @@ export function createMcpServerHandler(
       sendInternalError(res, error);
     }
   };
+}
+
+let warnedAboutUnparsedBody = false;
+
+function warnOnceAboutUnparsedBody(): void {
+  if (warnedAboutUnparsedBody) return;
+  warnedAboutUnparsedBody = true;
+  console.warn(
+    "MCP request body is not parsed, so tool calls missing a scope get a tool error instead of a 403. " +
+      "Add app.use(express.json()) before the Descope MCP router.",
+  );
 }
 
 /**

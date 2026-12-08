@@ -39,7 +39,8 @@ export function descopeMcpBearerAuth(
   return async (req, res, next) => {
     try {
       const authHeader = req.headers.authorization;
-      if (!authHeader) {
+      // RFC 6750 section 3.1: another scheme (Basic, ...) counts as no credentials.
+      if (!authHeader || !/^Bearer(\s|$)/i.test(authHeader)) {
         sendMissingTokenChallenge(
           res,
           authProvider.serverUrl,
@@ -132,7 +133,7 @@ async function verifyAccessToken(
     }
 
     const hasValidResource = [tokenResource, tokenAudience].some(
-      (claim) => claim && hasExpectedAudience(claim, resourceIndicator),
+      (claim) => claim && hasExpectedResource(claim, resourceIndicator),
     );
 
     if (!hasValidResource) {
@@ -172,7 +173,7 @@ function assertTokenIsForThisServer(
     .flat()
     .filter(
       (entry): entry is string =>
-        typeof entry === "string" && entry !== token.azp && URL.canParse(entry),
+        typeof entry === "string" && entry !== token.azp && isHttpUrl(entry),
     );
   if (boundResources.some((entry) => isUnderServerUrl(entry, provider))) {
     return;
@@ -197,6 +198,12 @@ function assertTokenIsForThisServer(
   );
 }
 
+// MCP server URLs are http(s); other audiences (my-api, api://x, app:prod) don't name a server.
+function isHttpUrl(value: string): boolean {
+  const protocol = URL.parse(value)?.protocol;
+  return protocol === "http:" || protocol === "https:";
+}
+
 // Same rule the MCP SDK client uses to match a resource to its server: same origin, path at or under serverUrl's.
 function isUnderServerUrl(
   resource: string,
@@ -210,6 +217,17 @@ function isUnderServerUrl(
   } catch {
     return false;
   }
+}
+
+// The MCP SDK client sends new URL(resource).href, which adds a slash to an origin-only URL.
+function hasExpectedResource(
+  tokenResource: string | string[],
+  expected: string,
+): boolean {
+  const normalize = (value: string) => URL.parse(value)?.href ?? value;
+  return [tokenResource]
+    .flat()
+    .some((entry) => normalize(entry) === normalize(expected));
 }
 
 function hasExpectedAudience(
