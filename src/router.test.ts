@@ -408,6 +408,22 @@ describe("descopeMcpAuthRouter", () => {
     });
 
     it.each([
+      ["y", "openid_only", true],
+      ["y", "openid_and_x", false],
+      ["x", "openid_and_x", true],
+    ])(
+      "with scope %s, tools/list shows %s: %s (openid is not checked)",
+      async (scope, tool, listed) => {
+        const response = await mcp(appWithToken(scope), {
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/list",
+        }).expect(200);
+        expect(response.text.includes(`"${tool}"`)).toBe(listed);
+      },
+    );
+
+    it.each([
       ["y", false],
       ["x", true],
     ])(

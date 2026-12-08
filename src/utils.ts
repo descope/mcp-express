@@ -224,7 +224,9 @@ export function registerAuthenticatedTool(
     /* eslint-enable @typescript-eslint/no-explicit-any */
     // Leaves it out of tools/list; a tools/call to it still gets the 403 before the transport runs.
     const authInfo = getRequestContext(server as ServerWithContext)?.authInfo;
-    if (authInfo && !hasAllScopes(authInfo, requiredScopes)) {
+    // Same rule as the 403 check: access tokens never carry openid, so the tool's own check handles it.
+    const checkedScopes = requiredScopes.filter((scope) => scope !== "openid");
+    if (authInfo && !hasAllScopes(authInfo, checkedScopes)) {
       tool.disable();
     }
     return tool;
