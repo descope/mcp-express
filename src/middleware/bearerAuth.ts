@@ -123,9 +123,7 @@ async function verifyAccessToken(
     provider.options.verifyTokenOptions?.resourceIndicator;
   if (resourceIndicator) {
     const tokenResource = authInfo.token.resource as
-      | string
-      | string[]
-      | undefined;
+      string | string[] | undefined;
     // Descope binds the RFC 8707 resource into aud, other issuers into a resource claim.
     const tokenAudience = authInfo.token.aud as string | string[] | undefined;
     if (!tokenResource && !tokenAudience) {

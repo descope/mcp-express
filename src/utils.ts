@@ -26,8 +26,10 @@ import { recordToolScopes } from "./utils/toolScopes.js";
 /**
  * Enhanced request handler extra that includes auth info and outbound token function
  */
-export interface AuthenticatedExtra
-  extends RequestHandlerExtra<ServerRequest, ServerNotification> {
+export interface AuthenticatedExtra extends RequestHandlerExtra<
+  ServerRequest,
+  ServerNotification
+> {
   authInfo: AuthInfo;
   getOutboundToken: (
     appId: string,
