@@ -12,7 +12,7 @@ function protectedResourceMetadataUrl(
   serverUrl: string | undefined,
 ): string | undefined {
   if (!serverUrl) return undefined;
-  // RFC 9728 section 3.1: the resource path goes after the well-known segment; the router serves both.
+  // RFC 9728 section 3.1: the resource path goes after the well-known segment; protectedResourceHandler serves both.
   const resourcePath = new URL(serverUrl).pathname.replace(/\/+$/, "");
   return new URL(
     `/.well-known/oauth-protected-resource${resourcePath}`,

@@ -177,7 +177,7 @@ Short answer: choose `defineTool` for brevity and great type inference; choose `
 - Same capabilities
   - `defineTool` is a thin wrapper over `registerAuthenticatedTool`.
   - Both support input (Zod shape), optional output schema, annotations, and scopes.
-  - A call to a tool whose scopes the token lacks gets HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."`, so clients can step up. This needs the request body parsed (`app.use(express.json())`); without it the tool still refuses the call, as a tool error. In a batch, one under-scoped call fails the whole request. `tools/list` leaves out the tools the token has no scope for.
+  - A call to a tool whose scopes the token lacks gets HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."`, so clients can step up. This needs the request body parsed (`app.use(express.json())`); without it the call is still refused, as a tool error, but a tool hidden by scope only says it is disabled, without naming the scope. In a batch, one under-scoped call fails the whole request. `tools/list` leaves out the tools the token has no scope for.
 - Why `defineTool`
   - Concise, single-object config.
   - Cleaner TypeScript inference for `(args, extra)` when you provide `input`.
@@ -379,7 +379,7 @@ If you can’t use the router, the lower-level pieces exist (`descopeMcpBearerAu
 
 ## Upgrading from 1.x
 
-2.0.0 changes what a working 1.6.0 server accepts. Check each item:
+2.0.1 changes what a working 1.6.0 server accepts (2.0.0 is deprecated). Check each item:
 
 - **Only OAuth access tokens are accepted.** Refresh, ID and session tokens, and access-key JWTs, get 401. Send access tokens; machine-to-machine callers use the `client_credentials` grant.
 - **Tokens bound to another server get 401.** See [Verify Token Options](#verify-token-options): set `SERVER_URL` to the URL clients connect to, and if your app's default audience is an http(s) URL outside it, set `verifyTokenOptions.audience`. Tokens bound to no resource are still accepted unless `allowTokensWithoutResource` is `false`.

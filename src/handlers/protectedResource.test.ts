@@ -33,6 +33,33 @@ describe("protectedResourceHandler", () => {
     );
   });
 
+  it.each([
+    "https://mcp-server.example.com/mcp",
+    "https://mcp-server.example.com/mcp/",
+  ])(
+    "mounted by hand, serves the path-aware URL a challenge names for %s",
+    async (serverUrl) => {
+      const handApp = express();
+      handApp.use(
+        "/.well-known/oauth-protected-resource",
+        protectedResourceHandler({
+          ...mockProvider,
+          serverUrl,
+        } as DescopeMcpProvider),
+      );
+      const root = await request(handApp)
+        .get("/.well-known/oauth-protected-resource")
+        .expect(200);
+      const pathAware = await request(handApp)
+        .get("/.well-known/oauth-protected-resource/mcp")
+        .expect(200);
+      expect(pathAware.body).toEqual(root.body);
+      await request(handApp)
+        .get("/.well-known/oauth-protected-resource/other")
+        .expect(404);
+    },
+  );
+
   it("should return protected resource metadata", async () => {
     const response = await request(app)
       .get("/.well-known/oauth-protected-resource")

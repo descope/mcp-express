@@ -58,17 +58,6 @@ export function descopeMcpAuthRouter(
     "/.well-known/oauth-protected-resource",
     protectedResourceMetadata,
   );
-  // RFC 9728 section 3.1: the metadata also lives at the well-known path suffixed with the resource path.
-  const resourcePath = new URL(authProvider.serverUrl).pathname.replace(
-    /\/+$/,
-    "",
-  );
-  if (resourcePath) {
-    router.use(
-      `/.well-known/oauth-protected-resource${resourcePath}`,
-      protectedResourceMetadata,
-    );
-  }
 
   // MCP server endpoint - bearer auth always enabled, server handler only when tools are registered
   if (toolRegistration) {

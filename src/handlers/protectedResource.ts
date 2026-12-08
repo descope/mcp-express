@@ -55,7 +55,9 @@ export function protectedResourceHandler(
   router.use(cors());
 
   router.use(allowedMethods(["GET"]));
-  router.get("/", (_req, res) => {
+  // RFC 9728 section 3.1: also at the well-known URL suffixed with the resource path, which challenges name.
+  const resourcePath = new URL(serverUrl).pathname.replace(/\/+$/, "");
+  router.get(resourcePath ? ["/", resourcePath] : "/", (_req, res) => {
     res.status(200).json(metadata);
   });
 
