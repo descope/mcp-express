@@ -108,9 +108,7 @@ async function verifyAccessToken(
     provider.options.verifyTokenOptions?.resourceIndicator;
   if (resourceIndicator) {
     const tokenResource = authInfo.token.resource as
-      | string
-      | string[]
-      | undefined;
+      string | string[] | undefined;
     if (!tokenResource) {
       throw new InvalidTokenError("Token missing resource claim");
     }
