@@ -198,9 +198,14 @@ function assertTokenIsForThisServer(
   );
 }
 
+// URL.parse is missing before Node 22.1, and engines allow 20.19.
+function parseUrl(value: string): URL | undefined {
+  return URL.canParse(value) ? new URL(value) : undefined;
+}
+
 // MCP server URLs are http(s); other audiences (my-api, api://x, app:prod) don't name a server.
 function isHttpUrl(value: string): boolean {
-  const protocol = URL.parse(value)?.protocol;
+  const protocol = parseUrl(value)?.protocol;
   return protocol === "http:" || protocol === "https:";
 }
 
@@ -224,7 +229,7 @@ function hasExpectedResource(
   tokenResource: string | string[],
   expected: string,
 ): boolean {
-  const normalize = (value: string) => URL.parse(value)?.href ?? value;
+  const normalize = (value: string) => parseUrl(value)?.href ?? value;
   return [tokenResource]
     .flat()
     .some((entry) => normalize(entry) === normalize(expected));
