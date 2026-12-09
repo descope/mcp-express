@@ -1,4 +1,7 @@
-import { DescopeMcpProviderOptions } from "./schemas/options.js";
+import {
+  DescopeMcpProviderOptions,
+  VerifyTokenOptionsSchema,
+} from "./schemas/options.js";
 import DescopeClient from "@descope/node-sdk";
 
 /**
@@ -14,6 +17,15 @@ export const readEnv = (env: string): string | undefined => {
   }
   return undefined;
 };
+
+// Nothing else parses the options, so an empty audience would silently turn the audience check off.
+function assertValidVerifyTokenOptions(verifyTokenOptions: unknown): void {
+  const result = VerifyTokenOptionsSchema.safeParse(verifyTokenOptions ?? {});
+  if (!result.success) {
+    const fields = result.error.issues.map((i) => i.path.join(".")).join(", ");
+    throw new Error(`Invalid verifyTokenOptions: ${fields}`);
+  }
+}
 
 /**
  * Helper class for URL construction and validation
@@ -202,6 +214,7 @@ export class DescopeMcpProvider {
     if (!serverUrl) {
       throw new Error("SERVER_URL is not set.");
     }
+    assertValidVerifyTokenOptions(opts.verifyTokenOptions);
 
     let derivedProjectId: string | undefined;
     let derivedBaseUrl: string | undefined;

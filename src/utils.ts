@@ -17,6 +17,7 @@ import {
   getRequestContext,
   ServerWithContext,
 } from "./utils/requestContext.js";
+import { recordToolScopes } from "./utils/toolScopes.js";
 
 /* -----------------------------------------------------------------------
  * Public types
@@ -213,8 +214,22 @@ export function registerAuthenticatedTool(
           (cb as any)(authExtra);
     };
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (server as any).registerTool(name, config as any, wrapped as any);
+    recordToolScopes(server, name, requiredScopes);
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const tool = (server as any).registerTool(
+      name,
+      config as any,
+      wrapped as any,
+    );
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    // Leaves it out of tools/list; a tools/call to it still gets the 403 before the transport runs.
+    const authInfo = getRequestContext(server as ServerWithContext)?.authInfo;
+    // Same rule as the 403 check: access tokens never carry openid, so the tool's own check handles it.
+    const checkedScopes = requiredScopes.filter((scope) => scope !== "openid");
+    if (authInfo && !hasAllScopes(authInfo, checkedScopes)) {
+      tool.disable();
+    }
+    return tool;
   };
 }
 

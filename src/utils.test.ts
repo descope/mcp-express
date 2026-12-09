@@ -150,8 +150,9 @@ describe("utils", () => {
         scopes: ["openid"], // Missing "profile" scope
       };
 
+      const disable = jest.fn();
       const mockServerWithLimitedAuth = {
-        registerTool: jest.fn(),
+        registerTool: jest.fn(() => ({ disable })),
         [MCP_REQUEST_CONTEXT]: {
           authInfo: authInfoWithoutProfile,
           descopeConfig: undefined,
@@ -169,6 +170,7 @@ describe("utils", () => {
       );
 
       toolDef(mockServerWithLimitedAuth as any);
+      expect(disable).toHaveBeenCalled();
 
       const [, , callback] = (
         mockServerWithLimitedAuth.registerTool as jest.Mock

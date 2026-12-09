@@ -134,6 +134,44 @@ describe("DescopeMcpProvider", () => {
       );
     });
 
+    it.each([[[]], [""], [[""]]])(
+      "should reject an empty verifyTokenOptions.audience %j",
+      (audience) => {
+        expect(
+          () =>
+            new DescopeMcpProvider({
+              projectId: "test-project",
+              serverUrl: "https://test.example.com",
+              verifyTokenOptions: { audience } as never,
+            }),
+        ).toThrow("Invalid verifyTokenOptions: audience");
+      },
+    );
+
+    it("should reject an empty verifyTokenOptions.resourceIndicator", () => {
+      expect(
+        () =>
+          new DescopeMcpProvider({
+            projectId: "test-project",
+            serverUrl: "https://test.example.com",
+            verifyTokenOptions: { resourceIndicator: "" },
+          }),
+      ).toThrow("Invalid verifyTokenOptions: resourceIndicator");
+    });
+
+    it("should accept verifyTokenOptions.audience as a string or a list", () => {
+      for (const audience of ["https://a", ["https://a", "https://b"]]) {
+        expect(
+          () =>
+            new DescopeMcpProvider({
+              projectId: "test-project",
+              serverUrl: "https://test.example.com",
+              verifyTokenOptions: { audience },
+            }),
+        ).not.toThrow();
+      }
+    });
+
     it("should throw error when serverUrl is missing", () => {
       expect(
         () =>

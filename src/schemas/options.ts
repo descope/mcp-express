@@ -37,14 +37,22 @@ export const VerifyTokenOptionsSchema = z.object({
   /** Scopes to verify against the token */
   requiredScopes: z.array(z.string()).optional(),
 
-  /** Audience(s) to verify against the token */
-  audience: z.array(z.string()).optional(),
+  /** Audience(s) to verify against the token; the token must carry at least one of them */
+  audience: z
+    .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+    .optional(),
 
   /** Key to use for token verification */
   key: z.union([z.any(), z.string()]).optional(),
 
   /** Resource indicator to validate according to RFC 8707 */
-  resourceIndicator: z.string().optional(),
+  resourceIndicator: z.string().min(1).optional(),
+
+  /**
+   * With neither `audience` nor `resourceIndicator` set, a token bound to a resource must be bound to `serverUrl` (RFC 8707).
+   * Tokens bound to no resource are accepted unless this is false.
+   */
+  allowTokensWithoutResource: z.boolean().optional(),
 });
 
 /**

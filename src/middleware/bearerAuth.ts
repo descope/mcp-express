@@ -1,10 +1,15 @@
-import { RequestHandler, Response } from "express";
+import { RequestHandler } from "express";
+import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import {
   InsufficientScopeError,
+  InvalidRequestError,
   InvalidTokenError,
-  OAuthError,
-  ServerError,
 } from "../errors.js";
+import {
+  handleAuthError,
+  sendMissingTokenChallenge,
+  stepUpScopes,
+} from "./authChallenge.js";
 import { AuthInfo, AuthInfoSchema } from "../schemas/auth.js";
 import { DescopeMcpProvider } from "../provider.js";
 
@@ -34,13 +39,19 @@ export function descopeMcpBearerAuth(
   return async (req, res, next) => {
     try {
       const authHeader = req.headers.authorization;
-      if (!authHeader) {
-        throw new InvalidTokenError("Missing Authorization header");
+      // RFC 6750 section 3.1: another scheme (Basic, ...) counts as no credentials.
+      if (!authHeader || !/^Bearer(\s|$)/i.test(authHeader)) {
+        sendMissingTokenChallenge(
+          res,
+          authProvider.serverUrl,
+          authProvider.options.verifyTokenOptions?.requiredScopes,
+        );
+        return;
       }
 
-      const [type, token] = authHeader.split(" ");
-      if (type.toLowerCase() !== "bearer" || !token) {
-        throw new InvalidTokenError(
+      const token = authHeader.match(/^Bearer ([^\s]+)$/i)?.[1];
+      if (!token) {
+        throw new InvalidRequestError(
           "Invalid Authorization header format, expected 'Bearer TOKEN'",
         );
       }
@@ -50,7 +61,7 @@ export function descopeMcpBearerAuth(
       req.auth = authInfo;
       next();
     } catch (error) {
-      handleAuthError(error, res, authProvider);
+      handleAuthError(error, res, authProvider.serverUrl);
     }
   };
 }
@@ -64,21 +75,26 @@ async function verifyAccessToken(
     throw new InvalidTokenError("Failed to validate token");
   });
 
+  // Session, refresh and id tokens are signed by the same project keys, so validateSession accepts them too.
+  if (authInfo.token.token_type !== "access_token") {
+    throw new InvalidTokenError("Token is not an access token");
+  }
+
+  if (!hasExplicitAudienceCheck(provider)) {
+    assertTokenIsForThisServer(authInfo.token, provider);
+  }
+
   // Validate audience if specified
   const audience = provider.options.verifyTokenOptions?.audience;
-  if (audience) {
+  if (audience?.length) {
     const tokenAudience = authInfo.token.aud;
     if (!tokenAudience) {
       throw new InvalidTokenError("Token missing audience claim");
     }
 
-    const hasValidAudience = Array.isArray(tokenAudience)
-      ? tokenAudience.includes(audience)
-      : tokenAudience === audience;
-
-    if (!hasValidAudience) {
+    if (!hasExpectedAudience(tokenAudience as string | string[], audience)) {
       throw new InvalidTokenError(
-        `Invalid token audience. Expected: ${audience}`,
+        `Invalid token audience. Expected: ${[audience].flat().join(", ")}`,
       );
     }
   }
@@ -94,11 +110,10 @@ async function verifyAccessToken(
       (scope) => !scopes.includes(scope),
     );
     if (missingScopes.length > 0) {
-      const userScopes = scopes.join(", ") || "none";
       throw new InsufficientScopeError(
-        `Missing required scopes: ${missingScopes.join(", ")}. ` +
-          `User has scopes: ${userScopes}. ` +
-          `Check /.well-known/oauth-protected-resource for available scopes.`,
+        `Missing required scopes: ${missingScopes.join(", ")}`,
+        undefined,
+        stepUpScopes(scopes, requiredScopes),
       );
     }
   }
@@ -109,13 +124,15 @@ async function verifyAccessToken(
   if (resourceIndicator) {
     const tokenResource = authInfo.token.resource as
       string | string[] | undefined;
-    if (!tokenResource) {
+    // Descope binds the RFC 8707 resource into aud, other issuers into a resource claim.
+    const tokenAudience = authInfo.token.aud as string | string[] | undefined;
+    if (!tokenResource && !tokenAudience) {
       throw new InvalidTokenError("Token missing resource claim");
     }
 
-    const hasValidResource = Array.isArray(tokenResource)
-      ? tokenResource.includes(resourceIndicator)
-      : tokenResource === resourceIndicator;
+    const hasValidResource = [tokenResource, tokenAudience].some(
+      (claim) => claim && hasExpectedResource(claim, resourceIndicator),
+    );
 
     if (!hasValidResource) {
       throw new InvalidTokenError(
@@ -126,43 +143,100 @@ async function verifyAccessToken(
 
   const clientId = authInfo.token.azp as string;
 
-  return AuthInfoSchema.parse({
+  const parsed = AuthInfoSchema.safeParse({
     token: authInfo.jwt,
     clientId,
     scopes,
     expiresAt: authInfo.token.exp,
   });
+  if (!parsed.success) {
+    throw new InvalidTokenError("Token is missing required claims");
+  }
+  return parsed.data;
 }
 
-function handleAuthError(
-  error: unknown,
-  res: Response,
+function hasExplicitAudienceCheck(provider: DescopeMcpProvider): boolean {
+  const options = provider.options.verifyTokenOptions;
+  return Boolean(options?.audience?.length || options?.resourceIndicator);
+}
+
+const providersWarnedAboutAudience = new WeakSet<DescopeMcpProvider>();
+
+// Descope sets aud to [clientId, projectId] plus the RFC 8707 resource the client sent; other issuers use a resource claim.
+function assertTokenIsForThisServer(
+  token: Record<string, unknown>,
   provider: DescopeMcpProvider,
 ): void {
-  const resourceMetadataUrl = new URL(
-    "/.well-known/oauth-protected-resource",
-    provider.serverUrl,
-  ).href;
-
-  if (error instanceof InvalidTokenError) {
-    res.setHeader(
-      "WWW-Authenticate",
-      `Bearer error="${error.errorCode}", error_description="${error.message}", resource_metadata="${resourceMetadataUrl}"`,
+  const boundResources = [token.aud, token.resource]
+    .flat()
+    .filter(
+      (entry): entry is string =>
+        typeof entry === "string" && entry !== token.azp && isHttpUrl(entry),
     );
-    res.status(401).json(error.toResponseObject());
-  } else if (error instanceof InsufficientScopeError) {
-    res.setHeader(
-      "WWW-Authenticate",
-      `Bearer error="${error.errorCode}", error_description="${error.message}", resource_metadata="${resourceMetadataUrl}"`,
-    );
-    res.status(403).json(error.toResponseObject());
-  } else if (error instanceof ServerError) {
-    res.status(500).json(error.toResponseObject());
-  } else if (error instanceof OAuthError) {
-    res.status(400).json(error.toResponseObject());
-  } else {
-    console.error("Unexpected error authenticating bearer token:", error);
-    const serverError = new ServerError("Internal Server Error");
-    res.status(500).json(serverError.toResponseObject());
+  if (boundResources.some((entry) => isUnderServerUrl(entry, provider))) {
+    return;
   }
+  // Default on: Descope's refresh_token and client_credentials grants don't bind a resource yet.
+  if (
+    !boundResources.length &&
+    provider.options.verifyTokenOptions?.allowTokensWithoutResource !== false
+  ) {
+    return;
+  }
+
+  if (!providersWarnedAboutAudience.has(provider)) {
+    providersWarnedAboutAudience.add(provider);
+    console.warn(
+      `Rejected a token not bound to ${provider.serverUrl}. ` +
+        "Check that SERVER_URL is the URL clients connect to and send as the resource parameter.",
+    );
+  }
+  throw new InvalidTokenError(
+    `Token audience does not include ${provider.serverUrl}`,
+  );
+}
+
+// URL.parse is missing before Node 22.1, and engines allow 20.19.
+function parseUrl(value: string): URL | undefined {
+  return URL.canParse(value) ? new URL(value) : undefined;
+}
+
+// MCP server URLs are http(s); other audiences (my-api, api://x, app:prod) don't name a server.
+function isHttpUrl(value: string): boolean {
+  const protocol = parseUrl(value)?.protocol;
+  return protocol === "http:" || protocol === "https:";
+}
+
+// Same rule the MCP SDK client uses to match a resource to its server: same origin, path at or under serverUrl's.
+function isUnderServerUrl(
+  resource: string,
+  provider: DescopeMcpProvider,
+): boolean {
+  try {
+    return checkResourceAllowed({
+      requestedResource: resource,
+      configuredResource: provider.serverUrl.replace(/\/$/, ""),
+    });
+  } catch {
+    return false;
+  }
+}
+
+// The MCP SDK client sends new URL(resource).href, which adds a slash to an origin-only URL.
+function hasExpectedResource(
+  tokenResource: string | string[],
+  expected: string,
+): boolean {
+  const normalize = (value: string) => parseUrl(value)?.href ?? value;
+  return [tokenResource]
+    .flat()
+    .some((entry) => normalize(entry) === normalize(expected));
+}
+
+function hasExpectedAudience(
+  tokenAudience: string | string[],
+  expected: string | string[],
+): boolean {
+  const tokenAudiences = [tokenAudience].flat();
+  return [expected].flat().some((aud) => tokenAudiences.includes(aud));
 }

@@ -4,8 +4,12 @@ import cors from "cors";
 import { allowedMethods } from "../middleware/allowedMethods.js";
 import { DescopeMcpProvider } from "../provider.js";
 
+/**
+ * @param toolScopes scopes the server's tools require, added to scopes_supported.
+ */
 export function protectedResourceHandler(
   provider: DescopeMcpProvider,
+  toolScopes: string[] = [],
 ): RequestHandler {
   const serverUrl = provider.serverUrl;
   // RFC-aligned issuer first; when it differs from Descope's OAuth issuer path (legacy
@@ -27,7 +31,14 @@ export function protectedResourceHandler(
     provider.options.dynamicClientRegistrationOptions?.permissionScopes?.map(
       (scope) => scope.name,
     ) ?? [];
-  const scopes_supported = ["openid", ...attributeScopes, ...permissionScopes];
+  const scopes_supported = [
+    ...new Set([
+      "openid",
+      ...attributeScopes,
+      ...permissionScopes,
+      ...toolScopes,
+    ]),
+  ];
 
   const metadata: ProtectedResourceMetadata = {
     resource: serverUrl,
@@ -44,7 +55,9 @@ export function protectedResourceHandler(
   router.use(cors());
 
   router.use(allowedMethods(["GET"]));
-  router.get("/", (_req, res) => {
+  // RFC 9728 section 3.1: also at the well-known URL suffixed with the resource path, which challenges name.
+  const resourcePath = new URL(serverUrl).pathname.replace(/\/+$/, "");
+  router.get(resourcePath ? ["/", resourcePath] : "/", (_req, res) => {
     res.status(200).json(metadata);
   });
 
