@@ -16,7 +16,7 @@ import { getToolScopes } from "./utils/toolScopes.js";
  * Creates an MCP-compliant router with OAuth 2.0 Resource Server capabilities.
  *
  * By default, this router provides:
- * - Protected Resource Metadata (RFC 8705) - ALWAYS enabled
+ * - Protected Resource Metadata (RFC 9728) - ALWAYS enabled
  * - Authorization Server Metadata (RFC 8414) - only when /authorize or /register is enabled
  * - MCP server endpoint (/mcp) - ALWAYS enabled with authentication
  * - Authorization Server endpoints (/authorize, /register) - DISABLED by default

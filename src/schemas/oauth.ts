@@ -111,7 +111,7 @@ export type OAuthClientRegistrationError = z.infer<
 >;
 
 /**
- * RFC 8705 OAuth 2.0 Protected Resource Metadata
+ * RFC 9728 OAuth 2.0 Protected Resource Metadata
  */
 export const ProtectedResourceMetadataSchema = z.object({
   resource: z.string(),
