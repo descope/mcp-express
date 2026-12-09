@@ -6,6 +6,7 @@ import {
   parseDescopeProjectIdFromIssuerPath,
   readEnv,
 } from "./provider.js";
+import { getOutboundToken } from "./utils/outboundToken.js";
 
 describe("parseDescopeProjectIdFromIssuerPath", () => {
   it("parses agentic MCP issuer path", () => {
@@ -41,7 +42,17 @@ describe("parseDescopeProjectIdFromIssuerPath", () => {
 
 describe("DescopeMcpProvider", () => {
   describe("constructor", () => {
-    it("identifies mcp-express on its requests to Descope", async () => {
+    const clientHeaders = {
+      "x-descope-client-name": "mcp-express",
+      "x-descope-client-version": "0.0.0-dev",
+      "user-agent": "descope-mcp-express/0.0.0-dev",
+      "x-descope-sdk-name": "nodejs",
+    };
+
+    // Runs `call` against a local stand-in for the Descope API and returns the first request's headers.
+    async function headersSentToDescope(
+      call: (baseUrl: string) => Promise<unknown>,
+    ): Promise<IncomingHttpHeaders | undefined> {
       let received: IncomingHttpHeaders | undefined;
       const descopeApi = createServer((req, res) => {
         received ??= req.headers;
@@ -51,25 +62,42 @@ describe("DescopeMcpProvider", () => {
       await new Promise<void>((resolve) => descopeApi.listen(0, resolve));
       try {
         const { port } = descopeApi.address() as AddressInfo;
-        const provider = new DescopeMcpProvider({
-          projectId: "test-project",
-          serverUrl: "https://test.example.com",
-          baseUrl: `http://127.0.0.1:${port}`,
-        });
-        const encode = (part: object) =>
-          Buffer.from(JSON.stringify(part)).toString("base64url");
-        // A token whose kid isn't cached makes node-sdk fetch the project's keys.
-        const token = `${encode({ alg: "RS256", kid: "k1" })}.${encode({ sub: "u" })}.sig`;
-        await provider.descope.validateSession(token).catch(() => undefined);
+        await call(`http://127.0.0.1:${port}`).catch(() => undefined);
       } finally {
         descopeApi.close();
       }
+      return received;
+    }
+
+    const encode = (part: object) =>
+      Buffer.from(JSON.stringify(part)).toString("base64url");
+    // A token whose kid isn't cached makes node-sdk fetch the project's keys.
+    const token = `${encode({ alg: "RS256", kid: "k1" })}.${encode({ sub: "u" })}.sig`;
+
+    it("identifies mcp-express on its requests to Descope", async () => {
+      const received = await headersSentToDescope((baseUrl) =>
+        new DescopeMcpProvider({
+          projectId: "test-project",
+          serverUrl: "https://test.example.com",
+          baseUrl,
+        }).descope.validateSession(token),
+      );
+
+      expect(received).toMatchObject(clientHeaders);
+    });
+
+    it("identifies mcp-express on outbound token requests", async () => {
+      const received = await headersSentToDescope((baseUrl) =>
+        getOutboundToken(
+          "app",
+          { token, clientId: "c", scopes: [] },
+          { projectId: "test-project", baseUrl },
+        ),
+      );
 
       expect(received).toMatchObject({
-        "x-descope-client-name": "mcp-express",
-        "x-descope-client-version": "0.0.0-dev",
-        "user-agent": "descope-mcp-express/0.0.0-dev",
-        "x-descope-sdk-name": "nodejs",
+        ...clientHeaders,
+        authorization: `Bearer test-project:${token}`,
       });
     });
 

@@ -1,4 +1,5 @@
 import DescopeClient from "@descope/node-sdk";
+import { DESCOPE_CLIENT_HEADERS } from "../clientHeaders.js";
 import { AuthInfo } from "../schemas/auth.js";
 import { DescopeMcpProviderOptions } from "../schemas/options.js";
 
@@ -12,6 +13,7 @@ export function createAuthenticatedDescopeClient(
   return DescopeClient({
     projectId: config.projectId!,
     baseUrl: config.baseUrl,
+    baseHeaders: DESCOPE_CLIENT_HEADERS,
     hooks: {
       beforeRequest: (requestConfig) => {
         requestConfig.headers = {

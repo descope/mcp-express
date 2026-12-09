@@ -87,7 +87,7 @@ describe("registrationHandler", () => {
       expect(mockFetch.mock.calls[1][0]).toBe(
         "https://api.descope.com/v1/mgmt/thirdparty/app/load?id=test-app-id",
       );
-      for (const [, init] of mockFetch.mock.calls) {
+      for (const [, init] of mockFetch.mock.calls as [string, RequestInit][]) {
         expect(init.headers).toMatchObject({
           "x-descope-client-name": "mcp-express",
           "user-agent": "descope-mcp-express/0.0.0-dev",
