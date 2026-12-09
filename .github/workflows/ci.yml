@@ -20,6 +20,9 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Building
         run: pnpm build
+      # Runs prepack like the release's npm publish does, so a broken version stamp fails here.
+      - name: Packing
+        run: npm pack --dry-run
 
   eslint:
     name: 🪥 ESLint

@@ -5,16 +5,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 for (const file of ["dist/esm/clientHeaders.js", "dist/cjs/clientHeaders.js"]) {
   const built = readFileSync(file, "utf8");
-  const stamped = built.replace(
-    /VERSION = "[^"]*"/,
-    `VERSION = ${JSON.stringify(version)}`,
-  );
-  if (
-    stamped === built &&
-    !built.includes(`VERSION = ${JSON.stringify(version)}`)
-  ) {
+  if (!/VERSION = "[^"]*"/.test(built)) {
     throw new Error(`${file}: VERSION assignment not found`);
   }
-  writeFileSync(file, stamped);
+  writeFileSync(
+    file,
+    built.replace(/VERSION = "[^"]*"/, `VERSION = ${JSON.stringify(version)}`),
+  );
 }
 console.log(`stamped mcp-express ${version}`);
