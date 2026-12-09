@@ -13,6 +13,7 @@ import {
 } from "../errors.js";
 import { allowedMethods } from "../middleware/allowedMethods.js";
 import { DescopeMcpProvider } from "../provider.js";
+import { DESCOPE_CLIENT_HEADERS } from "../clientHeaders.js";
 import {
   DescopeErrorResponse,
   DescopeErrorResponseSchema,
@@ -80,6 +81,7 @@ async function registerClient(
     `${provider.baseUrl}/v1/mgmt/thirdparty/app/create`,
     {
       headers: {
+        ...DESCOPE_CLIENT_HEADERS,
         Authorization: `Bearer ${provider.projectId}:${provider.managementKey}`,
         "Content-Type": "application/json",
       },
@@ -142,6 +144,7 @@ async function registerClient(
     `${provider.baseUrl}/v1/mgmt/thirdparty/app/load?id=${appId}`,
     {
       headers: {
+        ...DESCOPE_CLIENT_HEADERS,
         Authorization: `Bearer ${provider.projectId}:${provider.managementKey}`,
       },
       method: "GET",

@@ -3,6 +3,7 @@ import {
   VerifyTokenOptionsSchema,
 } from "./schemas/options.js";
 import DescopeClient from "@descope/node-sdk";
+import { DESCOPE_CLIENT_HEADERS } from "./clientHeaders.js";
 
 /**
  * Read an environment variable.
@@ -274,6 +275,7 @@ export class DescopeMcpProvider {
       projectId: this.projectId,
       baseUrl: this.baseUrl,
       ...(this.managementKey && { managementKey: this.managementKey }),
+      baseHeaders: DESCOPE_CLIENT_HEADERS,
     });
 
     // Initialize endpoints
