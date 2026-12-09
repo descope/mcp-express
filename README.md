@@ -202,8 +202,6 @@ Optional (Authorization Server)
 - Dynamic Client Registration (disabled by default)
 - Token and revocation are provided by Descope
 
-Requests to Descope carry `User-Agent: descope-mcp-express/<version>` and `x-descope-client-name` / `x-descope-client-version` headers, so Descope can see which versions are in use. Nothing else is added.
-
 ## OAuth Implementation
 
 Resource Server (always enabled)
